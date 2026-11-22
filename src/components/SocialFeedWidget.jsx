@@ -31,16 +31,20 @@ export default function SocialFeedWidget({
 }) {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [activePlatform, setActivePlatform] = useState(platform);
   const [activeVideoModal, setActiveVideoModal] = useState(null);
+  const [forceModalIframe, setForceModalIframe] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
 
-  const fetchSocialPosts = async () => {
+  const fetchSocialPosts = async (forceRefresh = false) => {
     try {
-      setLoading(true);
+      if (forceRefresh) setRefreshing(true);
+      else setLoading(true);
       const res = await api.getSocialPosts({
         platform: activePlatform === 'all' ? undefined : activePlatform,
-        limit
+        limit,
+        refresh: forceRefresh ? 'true' : undefined
       });
       if (res.success && res.data) {
         const filtered = (activePlatform && activePlatform !== 'all')
@@ -52,6 +56,7 @@ export default function SocialFeedWidget({
       console.error('[SocialFeedWidget] Fetch Error:', err);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -143,24 +148,47 @@ export default function SocialFeedWidget({
           </p>
         </div>
 
-        {/* Platform Selection Tabs (Only rendered if showTabs is explicitly true) */}
-        {showTabs && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {/* Header Controls: Refresh + View All + Optional Platform Tabs */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {showTabs && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              <button
+                onClick={() => setActivePlatform('youtube')}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer bg-white text-black font-black shadow-md shadow-white/10"
+              >
+                <Youtube className="w-3.5 h-3.5 text-red-500" />
+                <span>YouTube Matches</span>
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => fetchSocialPosts(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-300 hover:text-white transition-all cursor-pointer disabled:opacity-50"
+            title="Check YouTube for newest uploaded videos"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#00E676] ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Syncing...' : 'Refresh Videos'}</span>
+          </button>
+
+          {showViewAll && onNavigateMedia && (
             <button
-              onClick={() => setActivePlatform('youtube')}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer bg-white text-black font-black shadow-md shadow-white/10"
+              type="button"
+              onClick={onNavigateMedia}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600/15 hover:bg-red-600/25 border border-red-500/30 text-xs font-bold text-red-300 hover:text-white transition-all cursor-pointer"
             >
-              <Youtube className="w-3.5 h-3.5 text-red-500" />
-              <span>YouTube Matches</span>
+              <span>All Videos &rarr;</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* Grid of Last 4 Social Feed Cards */}
+      {/* Grid of Social Feed Cards */}
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[...Array(4)].map((_, i) => (
+          {[...Array(Math.min(limit, 4))].map((_, i) => (
             <div key={i} className="rounded-2xl bg-[#141824] border border-[#22293A] p-4 space-y-3 animate-pulse">
               <div className="aspect-video bg-white/5 rounded-xl" />
               <div className="h-4 bg-white/5 rounded w-3/4" />
@@ -177,10 +205,10 @@ export default function SocialFeedWidget({
           </p>
           <div className="pt-2 flex items-center justify-center gap-3">
             <button
-              onClick={fetchSocialPosts}
+              onClick={() => fetchSocialPosts(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition-colors cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>Refresh Feed</span>
             </button>
             <a
@@ -196,7 +224,7 @@ export default function SocialFeedWidget({
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {posts.slice(0, 4).map((post) => {
+          {posts.slice(0, limit).map((post) => {
             const pInfo = getPlatformDetails(post.platform);
             const isYouTube = post.platform === 'youtube';
 
@@ -205,6 +233,7 @@ export default function SocialFeedWidget({
                 key={post._id || post.externalId}
                 onClick={() => {
                   if (isYouTube && post.externalId) {
+                    setForceModalIframe(false);
                     setActiveVideoModal(post);
                   } else {
                     window.open(post.postUrl, '_blank', 'noopener,noreferrer');
@@ -332,14 +361,53 @@ export default function SocialFeedWidget({
 
             {/* Video Player */}
             <div className="relative aspect-video w-full bg-black">
-              <iframe
-                src={`https://www.youtube.com/embed/${activeVideoModal.externalId}?autoplay=1`}
-                title={activeVideoModal.title}
-                frameBorder="0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-                className="w-full h-full"
-              ></iframe>
+              {forceModalIframe || activeVideoModal.embeddable !== false ? (
+                <iframe
+                  key={activeVideoModal.externalId}
+                  src={`https://www.youtube.com/embed/${activeVideoModal.externalId}?autoplay=1`}
+                  title={activeVideoModal.title}
+                  frameBorder="0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                  className="w-full h-full"
+                ></iframe>
+              ) : (
+                <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
+                  <img
+                    src={activeVideoModal.thumbnailUrl || `https://i.ytimg.com/vi/${activeVideoModal.externalId}/hqdefault.jpg`}
+                    alt={activeVideoModal.title}
+                    className="absolute inset-0 w-full h-full object-cover opacity-50"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/60 to-black/40" />
+                  <div className="relative z-10 text-center px-6 max-w-lg space-y-3">
+                    <h4 className="text-base sm:text-xl font-black text-white leading-snug">
+                      {activeVideoModal.title}
+                    </h4>
+                    <p className="text-xs text-slate-300">
+                      This YouTube broadcast is set to play directly on YouTube.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      <a
+                        href={activeVideoModal.postUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-xs shadow-lg shadow-red-600/35 transition-all"
+                      >
+                        <Play className="w-4 h-4 fill-white" />
+                        <span>Watch Full Video on YouTube</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setForceModalIframe(true)}
+                        className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-semibold cursor-pointer"
+                      >
+                        Try Inline Player
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Modal Footer */}

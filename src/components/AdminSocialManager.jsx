@@ -132,18 +132,46 @@ export default function AdminSocialManager() {
     fetchLiveStream();
   }, [platformFilter]);
 
+  const handleAutoDetectLive = async () => {
+    setLiveDetecting(true);
+    try {
+      const res = await api.updateLiveStream({ mode: 'auto', videoId: 'auto' });
+      if (res.success && res.data) {
+        setLiveStreamInfo(res.data);
+        setLiveVideoInput(res.data.videoId || '');
+        setLiveTitleInput(res.data.title || '');
+        showToast(
+          res.data.isLive
+            ? `Auto-detected LIVE match: ${res.data.title}`
+            : `Auto-detect active (latest video: ${res.data.videoId})`
+        );
+      } else {
+        await fetchLiveStream(true);
+      }
+    } catch (err) {
+      await fetchLiveStream(true);
+    } finally {
+      setLiveDetecting(false);
+    }
+  };
+
   // Handle Manual YouTube Sync
   const handleSyncYouTube = async () => {
     setSyncingYT(true);
     try {
       const res = await api.syncYouTubeSocial();
       if (res.success) {
-        const count = res.syncedCount || 0;
+        const count = res.syncedCount ?? res.count ?? 0;
         showToast(`YouTube sync complete! Synced ${count} match videos.`);
         setSyncSummary({
           lastRun: new Date().toLocaleTimeString(),
           count
         });
+        if (res.live?.videoId) {
+          setLiveStreamInfo(res.live);
+          setLiveVideoInput(res.live.videoId);
+          setLiveTitleInput(res.live.title || '');
+        }
         fetchPosts();
       } else {
         showToast(res.error || 'Failed to sync YouTube feed', 'error');
@@ -166,7 +194,7 @@ export default function AdminSocialManager() {
     setCuratingLoading(true);
     try {
       const res = await api.curateSocialPost({
-        url: curateUrl.trim(),
+        postUrl: curateUrl.trim(),
         title: curateTitle.trim(),
         caption: curateCaption.trim(),
         pinned: curatePinned
@@ -194,8 +222,9 @@ export default function AdminSocialManager() {
     try {
       const res = await api.togglePinSocialPost(id);
       if (res.success) {
-        showToast(res.pinned ? 'Post pinned to top!' : 'Post unpinned');
-        setPosts(prev => prev.map(p => p._id === id ? { ...p, pinned: res.pinned } : p));
+        const isPinned = res.data?.pinned ?? res.pinned;
+        showToast(isPinned ? 'Post pinned to top!' : 'Post unpinned');
+        setPosts(prev => prev.map(p => p._id === id ? { ...p, pinned: isPinned } : p));
       }
     } catch (err) {
       showToast('Failed to toggle pin', 'error');
@@ -377,10 +406,10 @@ export default function AdminSocialManager() {
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
             <button
               type="button"
-              onClick={() => fetchLiveStream(true)}
+              onClick={handleAutoDetectLive}
               disabled={liveDetecting}
               className="flex-1 sm:flex-initial min-h-[40px] px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-slate-200 hover:text-white border border-white/10 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-              title="Automatically detect current YouTube channel live stream"
+              title="Switch to Auto-Detect mode and pull the active YouTube Live stream"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-[#00E676] ${liveDetecting ? 'animate-spin' : ''}`} />
               <span>{liveDetecting ? 'Detecting Live...' : 'Auto-Detect YouTube'}</span>
@@ -408,13 +437,18 @@ export default function AdminSocialManager() {
               <span className="font-mono font-bold text-[#00E676] truncate">{liveStreamInfo?.videoId || 'None set'}</span>
               {liveStreamInfo?.source && (
                 <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/5 text-slate-400 border border-white/10">
-                  {liveStreamInfo.source === 'auto_detected' ? 'Auto-detected' : 'Admin override'}
+                  {liveStreamInfo.source === 'settings' ? 'Admin override' : 'Auto-detected'}
                 </span>
               )}
             </div>
             <div className="text-white font-medium truncate">
               {liveStreamInfo?.title || 'No active title configured'}
             </div>
+            {liveStreamInfo?.playableInEmbed === false && (
+              <div className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5 mt-1.5 leading-snug">
+                ⚠️ Embedding is disabled on this YouTube video in YouTube Studio — visitors see a direct &quot;Watch Live on YouTube&quot; card. Enable <strong>Allow embedding</strong> in YouTube Studio to play inline on the homepage.
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

@@ -69,7 +69,8 @@ export default function MediaPage({ onBackToHome, onNavigateNews, onNavigatePodc
           badge="OFFICIAL MATCH VIDEO REEL"
           platform="youtube"
           showTabs={false}
-          limit={4}
+          showViewAll={false}
+          limit={12}
         />
       </section>
 

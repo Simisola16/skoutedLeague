@@ -886,14 +886,15 @@ export default function App() {
               onNavigatePodcasts={() => navigateTo('/podcasts')}
             />
 
-            {/* Official League Social Reel (Last 4 Official YouTube Match Videos) */}
+            {/* Official League Social Reel (Latest Official YouTube Match Videos) */}
             <SocialFeedWidget
               title="Official League Social Reel"
               subtitle="Latest official matchday uploads & tournament video highlights"
               badge="OFFICIAL MATCH VIDEO REEL"
               platform="youtube"
               showTabs={false}
-              limit={4}
+              limit={8}
+              onNavigateMedia={() => navigateTo('/media')}
             />
 
             {/* Official Sponsors & Partners Logo Reel */}
