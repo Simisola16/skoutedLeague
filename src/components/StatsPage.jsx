@@ -73,13 +73,22 @@ export default function StatsPage({
 
   // Filtered List
   const filteredList = useMemo(() => {
+    const matchesPositionFilter = (player) => {
+      if (positionFilter === 'All') return true;
+      const pos = `${player.position || ''} ${player.subPosition || ''}`.toUpperCase();
+      if (positionFilter === 'FWD') return pos.includes('FORW') || pos.includes('FWD') || pos.includes('ST') || pos.includes('CF') || pos.includes('LW') || pos.includes('RW') || pos.includes('WING');
+      if (positionFilter === 'MID') return pos.includes('MID') || pos.includes('CM') || pos.includes('CAM') || pos.includes('CDM');
+      if (positionFilter === 'DEF') return pos.includes('DEF') || pos.includes('CB') || pos.includes('LB') || pos.includes('RB') || pos.includes('BACK');
+      if (positionFilter === 'GK') return pos.includes('GK') || pos.includes('GOAL');
+      return pos.includes(positionFilter.toUpperCase());
+    };
+
     return baseList.filter(player => {
       const fullName = `${player.firstName || ''} ${player.lastName || ''}`.toLowerCase();
       const clubName = player.team?.name?.toLowerCase() || '';
       const matchesSearch = !searchQuery || fullName.includes(searchQuery.toLowerCase()) || clubName.includes(searchQuery.toLowerCase());
       const matchesTeam = teamFilter === 'All' || player.team?._id === teamFilter || player.team?.name === teamFilter;
-      const matchesPosition = positionFilter === 'All' || (player.position && player.position.toUpperCase().includes(positionFilter.toUpperCase()));
-      return matchesSearch && matchesTeam && matchesPosition;
+      return matchesSearch && matchesTeam && matchesPositionFilter(player);
     });
   }, [baseList, searchQuery, teamFilter, positionFilter]);
 
@@ -475,10 +484,16 @@ export default function StatsPage({
                   <th className="py-3 px-3 sm:px-4 hidden md:table-cell">Club</th>
                   <th className="py-3 px-3 sm:px-4 text-center">Pos</th>
                   <th className="py-3 px-3 sm:px-4 text-center" title="Matches Played">MP</th>
-                  <th className="py-3 px-3 sm:px-4 text-center font-bold text-amber-400" title="Total Goals Scored">Goals</th>
-                  <th className="py-3 px-3 sm:px-4 text-center font-bold text-[#00E676]" title="Total Assists Delivered">Assists</th>
-                  <th className="py-3 px-3 sm:px-4 text-center hidden sm:table-cell font-bold text-orange-400" title="Goal Contributions (Goals + Assists)">G+A</th>
-                  <th className="py-3 px-3 sm:px-4 text-center hidden lg:table-cell text-slate-300" title="Goals per Match ratio (Goals ÷ Matches Played)">G/M</th>
+                  {activeTab === 'keepers' ? (
+                    <th className="py-3 px-3 sm:px-4 text-center font-bold text-cyan-400" title="Clean Sheets">Clean Sheets</th>
+                  ) : (
+                    <>
+                      <th className="py-3 px-3 sm:px-4 text-center font-bold text-amber-400" title="Total Goals Scored">Goals</th>
+                      <th className="py-3 px-3 sm:px-4 text-center font-bold text-[#00E676]" title="Total Assists Delivered">Assists</th>
+                      <th className="py-3 px-3 sm:px-4 text-center hidden sm:table-cell font-bold text-orange-400" title="Goal Contributions (Goals + Assists)">G+A</th>
+                      <th className="py-3 px-3 sm:px-4 text-center hidden lg:table-cell text-slate-300" title="Goals per Match ratio (Goals ÷ Matches Played)">G/M</th>
+                    </>
+                  )}
                   <th className="py-3 px-3 sm:px-4 text-right">Profile</th>
                 </tr>
               </thead>
@@ -566,25 +581,33 @@ export default function StatsPage({
                         {matches}
                       </td>
 
-                      {/* Goals */}
-                      <td className="py-3.5 px-3 sm:px-4 text-center font-mono font-black text-sm text-amber-400 bg-amber-500/[0.03]">
-                        {goals}
-                      </td>
+                      {activeTab === 'keepers' ? (
+                        <td className="py-3.5 px-3 sm:px-4 text-center font-mono font-black text-sm text-cyan-400 bg-cyan-500/[0.04]">
+                          {player.stats?.cleanSheets || 0}
+                        </td>
+                      ) : (
+                        <>
+                          {/* Goals */}
+                          <td className="py-3.5 px-3 sm:px-4 text-center font-mono font-black text-sm text-amber-400 bg-amber-500/[0.03]">
+                            {goals}
+                          </td>
 
-                      {/* Assists */}
-                      <td className="py-3.5 px-3 sm:px-4 text-center font-mono font-black text-sm text-[#00E676] bg-[#00E676]/[0.03]">
-                        {assists}
-                      </td>
+                          {/* Assists */}
+                          <td className="py-3.5 px-3 sm:px-4 text-center font-mono font-black text-sm text-[#00E676] bg-[#00E676]/[0.03]">
+                            {assists}
+                          </td>
 
-                      {/* G+A */}
-                      <td className="py-3.5 px-3 sm:px-4 text-center hidden sm:table-cell font-mono font-black text-sm text-orange-400">
-                        {goals + assists}
-                      </td>
+                          {/* G+A */}
+                          <td className="py-3.5 px-3 sm:px-4 text-center hidden sm:table-cell font-mono font-black text-sm text-orange-400">
+                            {goals + assists}
+                          </td>
 
-                      {/* Goals per Match */}
-                      <td className="py-3.5 px-3 sm:px-4 text-center hidden lg:table-cell font-mono text-xs text-slate-400">
-                        {gpm}
-                      </td>
+                          {/* Goals per Match */}
+                          <td className="py-3.5 px-3 sm:px-4 text-center hidden lg:table-cell font-mono text-xs text-slate-400">
+                            {gpm}
+                          </td>
+                        </>
+                      )}
 
                       {/* Profile CTA */}
                       <td className="py-3.5 px-3 sm:px-4 text-right">

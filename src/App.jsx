@@ -294,6 +294,12 @@ export default function App() {
       setStandings(newStandings);
     });
 
+    socket.on('leaders_updated', (newLeaders) => {
+      if (newLeaders) {
+        setLeaders(newLeaders);
+      }
+    });
+
     socket.on('league_settings_updated', (updatedSettings) => {
       if (updatedSettings) {
         setLeagueSettings(prev => ({ ...(prev || {}), ...updatedSettings }));
@@ -304,9 +310,19 @@ export default function App() {
       socket.off('fixture_updated');
       socket.off('new_match_event');
       socket.off('standings_updated');
+      socket.off('leaders_updated');
       socket.off('league_settings_updated');
     };
   }, []);
+
+  // Automatically fetch latest leaders when navigating to Top Scorers / Stats page
+  useEffect(() => {
+    if (currentPath === '/stats' || currentPath === '/top-scorers' || currentPath === '/leaders') {
+      api.getLeaders({ limit: 50 }).then(res => {
+        if (res.success && res.data) setLeaders(res.data);
+      }).catch(() => {});
+    }
+  }, [currentPath]);
 
   // Live matches local clock ticker - smoothly advances match minute every minute
   useEffect(() => {

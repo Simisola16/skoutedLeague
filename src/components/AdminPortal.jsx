@@ -1832,7 +1832,11 @@ export default function AdminPortal({ onExit }) {
     try {
       const res = await api.deleteMatchEvent(activeFixture._id, eventItem._id);
       if (res.success) {
-        setFixtureEvents(prev => prev.filter(e => e._id !== eventItem._id));
+        setFixtureEvents(res.data?.events || (prev => prev.filter(e => e._id !== eventItem._id)));
+        if (res.data?.fixture) {
+          setActiveFixture(res.data.fixture);
+          setFixtures(prev => prev.map(f => (f._id === res.data.fixture._id ? res.data.fixture : f)));
+        }
       }
     } catch (err) {
       alert('Error deleting event: ' + err.message);
@@ -1905,7 +1909,7 @@ export default function AdminPortal({ onExit }) {
     try {
       const res = await api.recalculateStandings();
       if (res.success) {
-        setSyncMsg('Championship table standings successfully recalculated and broadcasted.');
+        setSyncMsg(res.message || 'Table standings & all player stats recalculated and broadcasted.');
         setTimeout(() => setSyncMsg(''), 4000);
       } else {
         alert(res.error || 'Failed to recalculate');
@@ -4992,7 +4996,7 @@ export default function AdminPortal({ onExit }) {
                   className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2 border border-white/15 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Recalculate Championship Table</span>
+                  <span>Recalculate Table &amp; Player Stats</span>
                 </button>
               </div>
 
