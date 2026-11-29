@@ -1,7 +1,7 @@
 import React from 'react';
 import { Shield, User } from 'lucide-react';
 
-export default function TacticalPitch({ lineup, teamName, teamColor = '#00E676', onPlayerClick, events = [] }) {
+export default function TacticalPitch({ lineup, teamId = null, teamName, teamColor = '#00E676', onPlayerClick, events = [] }) {
   if (!lineup || !lineup.startingXI || lineup.startingXI.length === 0) {
     return (
       <div className="football-pitch w-full h-[360px] flex flex-col items-center justify-center p-6 text-center text-slate-300 rounded-2xl border border-white/10">
@@ -15,6 +15,43 @@ export default function TacticalPitch({ lineup, teamName, teamColor = '#00E676',
   }
 
   const { formation = '4-3-3', startingXI = [], bench = [] } = lineup;
+
+  // Match goal events strictly by player ID or same-team jersey number (never by name)
+  const countPlayerGoals = (playerObj = {}, slotPlayerId = null) => {
+    const pId = playerObj._id || slotPlayerId || null;
+    const pJersey = playerObj.jerseyNumber !== undefined && playerObj.jerseyNumber !== null
+      ? Number(playerObj.jerseyNumber)
+      : null;
+    const activeTeamId = teamId
+      ? String(teamId)
+      : (playerObj.team ? String(playerObj.team._id || playerObj.team) : null);
+
+    return (events || []).filter((ev) => {
+      if (ev.type !== 'GOAL') return false;
+
+      // Scope to the same team so identical jersey numbers on opposing teams never collide
+      const evTeamId = ev.team ? String(ev.team._id || ev.team) : null;
+      if (activeTeamId && evTeamId && evTeamId !== activeTeamId) {
+        return false;
+      }
+
+      // 1. Primary: match by exact jersey number on this team
+      const evJersey = ev.player && typeof ev.player === 'object' && ev.player.jerseyNumber !== undefined && ev.player.jerseyNumber !== null
+        ? Number(ev.player.jerseyNumber)
+        : null;
+      if (pJersey !== null && evJersey !== null) {
+        return pJersey === evJersey;
+      }
+
+      // 2. Fallback: match by exact player ObjectId
+      const evPId = ev.player?._id || (typeof ev.player === 'string' && ev.player.length === 24 ? ev.player : null);
+      if (pId && evPId) {
+        return String(evPId) === String(pId);
+      }
+
+      return false;
+    }).length;
+  };
 
   return (
     <div className="w-full flex flex-col gap-3">
@@ -61,30 +98,8 @@ export default function TacticalPitch({ lineup, teamName, teamColor = '#00E676',
           const posX = slot.gridX !== undefined ? slot.gridX : 50;
           const posY = slot.gridY !== undefined ? slot.gridY : 50;
 
-          // Goal count for this player in this match
-          const pId = playerObj._id || slot.playerId;
-          const pFullName = `${playerObj.firstName || ''} ${playerObj.lastName || ''}`.trim().toLowerCase();
-          const pLastName = (playerObj.lastName || '').trim().toLowerCase();
-          const goalCount = (events || []).filter(ev => {
-            if (ev.type !== 'GOAL') return false;
-            const evPId = ev.player?._id || (typeof ev.player === 'string' ? ev.player : null);
-            if (pId && evPId && String(evPId) === String(pId)) return true;
-            if (ev.player && typeof ev.player === 'object') {
-              const evName = `${ev.player.firstName || ''} ${ev.player.lastName || ''}`.trim().toLowerCase();
-              if (evName && pFullName && (evName === pFullName || pFullName.includes(evName) || evName.includes(pFullName))) return true;
-              if (pLastName && pLastName.length > 2 && (ev.player.lastName || '').toLowerCase() === pLastName) return true;
-            }
-            if (pFullName && typeof ev.player === 'string' && ev.player.length !== 24) {
-              const evStr = ev.player.trim().toLowerCase();
-              if (evStr === pFullName || pFullName.includes(evStr)) return true;
-            }
-            if (ev.description && (pFullName || pLastName)) {
-              const desc = ev.description.toLowerCase();
-              if (pFullName && desc.includes(pFullName)) return true;
-              if (pLastName && pLastName.length > 3 && desc.includes(pLastName)) return true;
-            }
-            return false;
-          }).length;
+          // Goal count for this player in this match (matched strictly by jersey number / player ID, never name)
+          const goalCount = countPlayerGoals(playerObj, slot.playerId);
 
           return (
             <div
@@ -150,20 +165,7 @@ export default function TacticalPitch({ lineup, teamName, teamColor = '#00E676',
           <div className="flex flex-wrap gap-2">
             {bench.map((b, i) => {
               const p = b.player || {};
-              const bpId = p._id || b.playerId;
-              const bpFullName = `${p.firstName || ''} ${p.lastName || ''}`.trim().toLowerCase();
-              const bpLastName = (p.lastName || '').trim().toLowerCase();
-              const bGoals = (events || []).filter(ev => {
-                if (ev.type !== 'GOAL') return false;
-                const evPId = ev.player?._id || (typeof ev.player === 'string' ? ev.player : null);
-                if (bpId && evPId && String(evPId) === String(bpId)) return true;
-                if (ev.player && typeof ev.player === 'object') {
-                  const evName = `${ev.player.firstName || ''} ${ev.player.lastName || ''}`.trim().toLowerCase();
-                  if (evName && bpFullName && (evName === bpFullName || bpFullName.includes(evName) || evName.includes(bpFullName))) return true;
-                  if (bpLastName && bpLastName.length > 2 && (ev.player.lastName || '').toLowerCase() === bpLastName) return true;
-                }
-                return false;
-              }).length;
+              const bGoals = countPlayerGoals(p, b.playerId);
 
               return (
                 <div

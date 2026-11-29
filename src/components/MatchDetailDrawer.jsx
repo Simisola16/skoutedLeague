@@ -41,6 +41,7 @@ export default function MatchDetailDrawer({
   };
 
   const currentLineup = lineupTeam === 'home' ? fixture.homeLineup : fixture.awayLineup;
+  const currentTeamId = lineupTeam === 'home' ? fixture.homeTeam?._id : fixture.awayTeam?._id;
   const currentTeamName = lineupTeam === 'home' ? fixture.homeTeam?.name : fixture.awayTeam?.name;
   const currentTeamColor = lineupTeam === 'home' ? '#00E676' : '#3B82F6';
 
@@ -180,7 +181,7 @@ export default function MatchDetailDrawer({
                   const isGoal = ev.type === 'GOAL';
                   const isYellow = ev.type === 'YELLOW_CARD';
                   const isRed = ev.type === 'RED_CARD';
-                  const isSub = ev.type === 'SUB_IN' || ev.type === 'SUB_OUT';
+                  const isSub = ev.type === 'SUB_IN' || ev.type === 'SUB_OUT' || ev.type === 'SUBSTITUTION';
 
                   return (
                     <div
@@ -228,7 +229,7 @@ export default function MatchDetailDrawer({
                                   title="Click to view full player details"
                                 >
                                   <span>🟢 IN:</span>
-                                  <span>#{(ev.inPlayer || ev.player).jerseyNumber ? `#${(ev.inPlayer || ev.player).jerseyNumber}` : ''} {(ev.inPlayer || ev.player).firstName || ''} {(ev.inPlayer || ev.player).lastName || ''}</span>
+                                  <span>{(ev.inPlayer || ev.player).jerseyNumber ? `#${(ev.inPlayer || ev.player).jerseyNumber} ` : ''}{(ev.inPlayer || ev.player).firstName || ''} {(ev.inPlayer || ev.player).lastName || ''}</span>
                                 </button>
                               )}
                               {(ev.outPlayer || ev.assistPlayer) && (
@@ -239,7 +240,7 @@ export default function MatchDetailDrawer({
                                   title="Click to view full player details"
                                 >
                                   <span>🔴 OUT:</span>
-                                  <span>#{(ev.outPlayer || ev.assistPlayer).jerseyNumber ? `#${(ev.outPlayer || ev.assistPlayer).jerseyNumber}` : ''} {(ev.outPlayer || ev.assistPlayer).firstName || ''} {(ev.outPlayer || ev.assistPlayer).lastName || ''}</span>
+                                  <span>{(ev.outPlayer || ev.assistPlayer).jerseyNumber ? `#${(ev.outPlayer || ev.assistPlayer).jerseyNumber} ` : ''}{(ev.outPlayer || ev.assistPlayer).firstName || ''} {(ev.outPlayer || ev.assistPlayer).lastName || ''}</span>
                                 </button>
                               )}
                             </div>
@@ -257,7 +258,7 @@ export default function MatchDetailDrawer({
                                   className="font-bold text-xs text-white truncate hover:text-[#00E676] hover:underline cursor-pointer text-left transition-colors"
                                   title="Click to view full player details"
                                 >
-                                  {ev.player.firstName} {ev.player.lastName}
+                                  {ev.player.jerseyNumber ? `#${ev.player.jerseyNumber} ` : ''}{ev.player.firstName} {ev.player.lastName}
                                 </button>
                               ) : (
                                 <span className="font-bold text-xs text-white truncate">
@@ -275,7 +276,7 @@ export default function MatchDetailDrawer({
                                   className="text-slate-300 hover:text-[#00E676] hover:underline cursor-pointer transition-colors"
                                   title="Click to view full player details"
                                 >
-                                  {ev.assistPlayer.firstName} {ev.assistPlayer.lastName}
+                                  {ev.assistPlayer.jerseyNumber ? `#${ev.assistPlayer.jerseyNumber} ` : ''}{ev.assistPlayer.firstName} {ev.assistPlayer.lastName}
                                 </button>
                               </div>
                             )}
@@ -330,6 +331,7 @@ export default function MatchDetailDrawer({
               {/* Tactical Pitch Visualizer */}
               <TacticalPitch
                 lineup={currentLineup}
+                teamId={currentTeamId}
                 teamName={currentTeamName}
                 teamColor={currentTeamColor}
                 events={events}
