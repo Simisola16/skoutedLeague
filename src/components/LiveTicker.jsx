@@ -68,9 +68,11 @@ export default function LiveTicker({ fixtures = [], selectedFixtureId, onSelectF
                   ) : isFT ? (
                     <span className="text-[10px] font-mono font-bold text-slate-400">FT</span>
                   ) : f.status === 'POSTPONED' ? (
-                    <span className="text-[10px] font-mono font-bold text-amber-400 bg-amber-500/15 px-1 py-0.5 rounded">POSTPONED</span>
-                  ) : f.status === 'CANCELLED' ? (
-                    <span className="text-[10px] font-mono font-bold text-rose-400 bg-rose-500/15 px-1 py-0.5 rounded">CANCELLED</span>
+                    <span className="text-[9px] font-mono font-bold text-amber-400 bg-amber-500/15 px-1 py-0.5 rounded leading-tight">
+                      {!f.date ? 'OUTST.' : 'POSTP.'}
+                    </span>
+                  ) : f.status === 'CANCELLED' || f.status === 'ABANDONED' ? (
+                    <span className="text-[9px] font-mono font-bold text-rose-400 bg-rose-500/15 px-1 py-0.5 rounded leading-tight">CANC.</span>
                   ) : (
                     <span className="text-[10px] font-mono font-bold text-[#00E676]">{f.time || '15:00'}</span>
                   )}
@@ -97,7 +99,7 @@ export default function LiveTicker({ fixtures = [], selectedFixtureId, onSelectF
                       </span>
                     </div>
                     <span className={`font-mono font-extrabold ${isLive ? 'text-white' : 'text-slate-300'}`}>
-                      {f.status === 'UPCOMING' ? '-' : f.homeScore}
+                      {['UPCOMING', 'RESCHEDULED', 'POSTPONED', 'CANCELLED', 'ABANDONED'].includes(f.status) ? '-' : f.homeScore}
                     </span>
                   </div>
 
@@ -120,7 +122,7 @@ export default function LiveTicker({ fixtures = [], selectedFixtureId, onSelectF
                       </span>
                     </div>
                     <span className={`font-mono font-extrabold ${isLive ? 'text-white' : 'text-slate-300'}`}>
-                      {f.status === 'UPCOMING' ? '-' : f.awayScore}
+                      {['UPCOMING', 'RESCHEDULED', 'POSTPONED', 'CANCELLED', 'ABANDONED'].includes(f.status) ? '-' : f.awayScore}
                     </span>
                   </div>
                 </div>

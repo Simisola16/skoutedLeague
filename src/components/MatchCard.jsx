@@ -178,10 +178,10 @@ export default function MatchCard({
           ) : isPostponed ? (
             <div className="flex flex-col items-center justify-center">
               <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-400 font-mono font-extrabold text-[10px] sm:text-xs uppercase tracking-wider">
-                POSTPONED
+                {!fixture.date ? 'OUTSTANDING' : 'POSTPONED'}
               </span>
-              <span className="text-[9px] font-mono text-amber-300/80 mt-0.5 max-w-[110px] truncate" title={fixture.postponedReason || 'To be rescheduled'}>
-                {fixture.postponedReason ? 'Hold' : 'TBD'}
+              <span className="text-[9px] font-mono text-amber-300/80 mt-0.5 max-w-[110px] truncate" title={fixture.postponedReason || 'Postponed — Date TBD'}>
+                {!fixture.date ? 'Postponed · TBD' : (fixture.date.slice(5) + (fixture.time ? ` · ${fixture.time}` : ''))}
               </span>
             </div>
           ) : isCancelled ? (
@@ -279,7 +279,14 @@ export default function MatchCard({
       {/* Tap indicator footer bar (Subtle) */}
       <div className="mt-2 pt-1.5 border-t border-slate-800/40 flex items-center justify-between text-[10px] text-slate-400">
         <span className="truncate max-w-[180px] xs:max-w-none text-slate-400">
-          {dayOfWeek && shortDate ? `${dayOfWeek}, ${shortDate}` : fixture.date} {fixture.date ? '•' : ''} {venueDisplay}
+          {dayOfWeek && shortDate
+            ? `${dayOfWeek}, ${shortDate}`
+            : fixture.date
+              ? fixture.date
+              : isPostponed
+                ? '⏳ Outstanding (Date TBD)'
+                : 'Date TBD'}{' '}
+          • {venueDisplay}
         </span>
         <span className="flex items-center gap-0.5 font-medium text-slate-400 group-hover:text-[#00E676] transition-colors shrink-0">
           <span>Match Center</span>

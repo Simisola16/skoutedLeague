@@ -1440,11 +1440,11 @@ export default function TeamDashboard({
                         <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 font-mono pt-1">
                           <div className="flex items-center gap-1.5">
                             <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{nextMatch.date}</span>
+                            <span>{nextMatch.date || (nextMatch.status === 'POSTPONED' ? 'Outstanding (Date TBD)' : 'Date TBD')}</span>
                           </div>
                           <div className="flex items-center gap-1.5">
                             <Clock className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{nextMatch.time}</span>
+                            <span>{nextMatch.time || 'TBD'}</span>
                           </div>
                           <div className="flex items-center gap-1.5 text-slate-300">
                             <span>📍 {nextMatch.venue || 'National Stadium Pitch'}</span>
@@ -2184,7 +2184,7 @@ export default function TeamDashboard({
                       ) : (
                         fixtures.map(f => (
                           <option key={f._id} value={f._id}>
-                            {f.date} ({f.time}) vs {f.opponent?.name || 'Opponent'} • {f.lineupStatus}
+                            {f.date ? `${f.date} (${f.time || 'TBD'})` : (f.status === 'POSTPONED' ? 'OUTSTANDING (TBD)' : 'Date TBD')} vs {f.opponent?.name || 'Opponent'} • {f.lineupStatus}
                           </option>
                         ))
                       )}
@@ -2495,8 +2495,8 @@ export default function TeamDashboard({
                             </div>
 
                             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 font-mono">
-                              <span>📅 {fix.date}</span>
-                              <span>⏱ {fix.time}</span>
+                              <span>{fix.date ? `📅 ${fix.date}` : (fix.status === 'POSTPONED' ? '⏳ Outstanding (Date TBD)' : '📅 Date TBD')}</span>
+                              <span>⏱ {fix.time || 'TBD'}</span>
                               <span>📍 {fix.venue || 'Pitch 1'}</span>
                             </div>
                           </div>

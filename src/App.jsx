@@ -394,9 +394,16 @@ export default function App() {
     f.status === '1ST HALF' || f.status === '2ND HALF' || f.status === 'HT' || f.status === 'PENS'
   );
 
-  const upcomingFixtures = fixtures.filter(f => f.status === 'UPCOMING');
+  const getKickoffTs = (f) => {
+    const d = f?.date || f?.originalDate;
+    if (!d) return Number.MAX_SAFE_INTEGER;
+    const parsed = new Date(`${d}T${f?.time || f?.originalTime || '00:00'}:00`).getTime();
+    return Number.isNaN(parsed) ? Number.MAX_SAFE_INTEGER : parsed;
+  };
+
+  const upcomingFixtures = fixtures.filter(f => (f.status === 'UPCOMING' || f.status === 'RESCHEDULED') && f.date);
   const nextUpcomingFixture = upcomingFixtures.length > 0
-    ? [...upcomingFixtures].sort((a, b) => new Date(`${a.date} ${a.time}`) - new Date(`${b.date} ${b.time}`))[0]
+    ? [...upcomingFixtures].sort((a, b) => getKickoffTs(a) - getKickoffTs(b))[0]
     : null;
 
   // Strict Top 3 Prioritized Matches for Homepage Showcase
@@ -408,15 +415,15 @@ export default function App() {
 
     const live = fixtures
       .filter(f => isLiveStatus(f.status))
-      .sort((a, b) => new Date(`${a.date} ${a.time}`) - new Date(`${b.date} ${b.time}`));
+      .sort((a, b) => getKickoffTs(a) - getKickoffTs(b));
 
     const upcoming = fixtures
-      .filter(f => f.status === 'UPCOMING')
-      .sort((a, b) => new Date(`${a.date} ${a.time}`) - new Date(`${b.date} ${b.time}`));
+      .filter(f => f.status === 'UPCOMING' || f.status === 'RESCHEDULED')
+      .sort((a, b) => getKickoffTs(a) - getKickoffTs(b));
 
     const finished = fixtures
       .filter(f => f.status === 'FT')
-      .sort((a, b) => new Date(`${b.date} ${b.time}`) - new Date(`${a.date} ${a.time}`));
+      .sort((a, b) => getKickoffTs(b) - getKickoffTs(a));
 
     const combined = [...live, ...upcoming, ...finished];
     return combined.slice(0, 3);

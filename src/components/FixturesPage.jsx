@@ -61,13 +61,23 @@ async function imageToDataUrl(url) {
 function ExportCard({ fixture }) {
   const isLive = ['1ST HALF', '2ND HALF', 'HT', 'PENS', 'LIVE'].includes(fixture.status);
   const isFinished = fixture.status === 'FT';
-  
+  const isPostponed = fixture.status === 'POSTPONED';
+  const isCancelled = ['CANCELLED', 'ABANDONED'].includes(fixture.status);
+
   // Use pre-processed base64 dataUrl if available, else raw logo
   const homeLogo = fixture.homeLogoData || fixture.homeTeam?.logo || fixture.homeTeam?.logoUrl;
   const awayLogo = fixture.awayLogoData || fixture.awayTeam?.logo || fixture.awayTeam?.logoUrl;
-  
-  const statusColor = isLive ? '#FF4B4B' : isFinished ? '#94a3b8' : '#00E676';
-  const statusLabel = isLive ? 'LIVE' : isFinished ? 'FULL TIME' : (fixture.status === 'RESCHEDULED' ? 'RESCHEDULED' : 'UPCOMING');
+
+  const statusColor = isLive ? '#FF4B4B' : isFinished ? '#94a3b8' : isPostponed ? '#F59E0B' : isCancelled ? '#F43F5E' : '#00E676';
+  const statusLabel = isLive
+    ? 'LIVE'
+    : isFinished
+      ? 'FULL TIME'
+      : isPostponed
+        ? (!fixture.date ? 'OUTSTANDING' : 'POSTPONED')
+        : isCancelled
+          ? 'CANCELLED'
+          : (fixture.status === 'RESCHEDULED' ? 'RESCHEDULED' : 'UPCOMING');
   const matchDate = fixture.date
     ? new Date(fixture.date).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })
     : 'TBD';
@@ -135,15 +145,15 @@ function ExportCard({ fixture }) {
           <div style={{
             fontWeight: 800,
             fontSize: 13,
-            color: '#00E676',
-            background: 'rgba(0, 230, 118, 0.1)',
-            border: '1px solid rgba(0, 230, 118, 0.25)',
+            color: isPostponed ? '#FBBF24' : '#00E676',
+            background: isPostponed ? 'rgba(245, 158, 11, 0.12)' : 'rgba(0, 230, 118, 0.1)',
+            border: isPostponed ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid rgba(0, 230, 118, 0.25)',
             padding: '3px 10px',
             borderRadius: 6,
             display: 'inline-block',
             fontFamily: 'monospace'
           }}>
-            {fixture.time || '10:00'}
+            {fixture.date ? (fixture.time || '10:00') : 'TBD'}
           </div>
         )}
         <div style={{
@@ -409,9 +419,10 @@ export default function FixturesPage({
   }, []);
 
   /* counts */
-  const liveCount     = useMemo(() => fixtures.filter(f => ['1ST HALF','2ND HALF','HT','PENS','LIVE'].includes(f.status)).length, [fixtures]);
-  const upcomingCount = useMemo(() => fixtures.filter(f => f.status === 'UPCOMING' || f.status === 'RESCHEDULED').length, [fixtures]);
-  const finishedCount = useMemo(() => fixtures.filter(f => f.status === 'FT').length, [fixtures]);
+  const liveCount        = useMemo(() => fixtures.filter(f => ['1ST HALF','2ND HALF','HT','PENS','LIVE'].includes(f.status)).length, [fixtures]);
+  const upcomingCount    = useMemo(() => fixtures.filter(f => f.status === 'UPCOMING' || f.status === 'RESCHEDULED').length, [fixtures]);
+  const outstandingCount = useMemo(() => fixtures.filter(f => f.status === 'POSTPONED').length, [fixtures]);
+  const finishedCount    = useMemo(() => fixtures.filter(f => f.status === 'FT').length, [fixtures]);
   const stages        = useMemo(() => {
     const s = new Set();
     fixtures.forEach(f => f.stage && s.add(f.stage));
@@ -455,6 +466,7 @@ export default function FixturesPage({
     const live = ['1ST HALF','2ND HALF','HT','PENS','LIVE'].includes(f.status);
     if (statusFilter === 'live' && !live) return false;
     if (statusFilter === 'upcoming' && f.status !== 'UPCOMING' && f.status !== 'RESCHEDULED') return false;
+    if (statusFilter === 'outstanding' && f.status !== 'POSTPONED') return false;
     if (statusFilter === 'finished' && f.status !== 'FT') return false;
     if (selectedStage !== 'ALL' && f.stage !== selectedStage) return false;
     if (searchQuery.trim()) {
@@ -831,20 +843,25 @@ export default function FixturesPage({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
             {[
-              { id: 'all',      label: 'ALL FIXTURES', count: fixtures.length },
-              { id: 'live',     label: 'LIVE NOW',     count: liveCount,     isLive: true },
-              { id: 'upcoming', label: 'UPCOMING',     count: upcomingCount },
-              { id: 'finished', label: 'RESULTS',      count: finishedCount },
+              { id: 'all',         label: 'ALL FIXTURES', count: fixtures.length },
+              { id: 'live',        label: 'LIVE NOW',     count: liveCount,     isLive: true },
+              { id: 'upcoming',    label: 'UPCOMING',     count: upcomingCount },
+              { id: 'outstanding', label: 'OUTSTANDING',  count: outstandingCount, isOutstanding: true },
+              { id: 'finished',    label: 'RESULTS',      count: finishedCount },
             ].map(tab => (
               <button key={tab.id} onClick={() => setStatusFilter(tab.id)}
                 className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 border cursor-pointer ${
                   statusFilter === tab.id
-                    ? tab.isLive ? 'bg-[#FF4B4B]/20 border-[#FF4B4B] text-white shadow-md shadow-[#FF4B4B]/20' : 'bg-[#00E676]/15 border-[#00E676] text-[#00E676] shadow-md shadow-[#00E676]/15'
+                    ? tab.isLive
+                      ? 'bg-[#FF4B4B]/20 border-[#FF4B4B] text-white shadow-md shadow-[#FF4B4B]/20'
+                      : tab.isOutstanding
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-300 shadow-md shadow-amber-500/15'
+                        : 'bg-[#00E676]/15 border-[#00E676] text-[#00E676] shadow-md shadow-[#00E676]/15'
                     : 'bg-[#141720] border-[#222735] text-slate-400 hover:text-white hover:border-slate-600'
                 }`}>
                 {tab.isLive && tab.count > 0 && <span className="w-1.5 h-1.5 rounded-full bg-[#FF4B4B] animate-ping" />}
                 <span>{tab.label}</span>
-                <span className={`text-[10px] font-mono px-1.5 rounded ${statusFilter === tab.id ? (tab.isLive ? 'bg-[#FF4B4B]/30 text-white' : 'bg-[#00E676]/20 text-[#00E676]') : 'bg-white/5 text-slate-400'}`}>{tab.count}</span>
+                <span className={`text-[10px] font-mono px-1.5 rounded ${statusFilter === tab.id ? (tab.isLive ? 'bg-[#FF4B4B]/30 text-white' : tab.isOutstanding ? 'bg-amber-500/25 text-amber-200' : 'bg-[#00E676]/20 text-[#00E676]') : 'bg-white/5 text-slate-400'}`}>{tab.count}</span>
               </button>
             ))}
           </div>

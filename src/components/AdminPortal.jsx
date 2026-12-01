@@ -287,33 +287,88 @@ export default function AdminPortal({ onExit }) {
   const [rescheduleSuccessMsg, setRescheduleSuccessMsg] = useState('');
   const [rescheduleErrMsg, setRescheduleErrMsg] = useState('');
 
+  const PRESET_RESCHEDULE_REASONS = [
+    'Shifted from Saturday to Sunday',
+    'Pending New Date (Outstanding Fixture)',
+    'Heavy Rain / Pitch Waterlogged',
+    'Security & Public Safety Precautions',
+    'Logistical & Club Travel Delay',
+    'Stadium Lighting / Technical Maintenance',
+    'Mutual Club Rescheduling Agreement'
+  ];
+
   const handleOpenRescheduleModal = (f) => {
     setReschedulingFixture(f);
-    setRescheduleStatus('RESCHEDULED');
+    const initialStatus = ['RESCHEDULED', 'POSTPONED', 'CANCELLED'].includes(f.status) ? f.status : 'RESCHEDULED';
+    setRescheduleStatus(initialStatus);
     setRescheduleDate(f.date || '');
-    setRescheduleTime(f.time || '15:30');
+    setRescheduleTime(initialStatus === 'POSTPONED' ? (f.time || '') : (f.time || '15:30'));
     setRescheduleVenue(f.venue || 'Lekan Salami Stadium, Adamasingba, Ibadan');
-    setRescheduleReason('Shifted from Saturday to Sunday');
-    setRescheduleCustomReason('');
+
+    const defaultReason = initialStatus === 'POSTPONED'
+      ? 'Pending New Date (Outstanding Fixture)'
+      : 'Shifted from Saturday to Sunday';
+    if (f.postponedReason) {
+      if (PRESET_RESCHEDULE_REASONS.includes(f.postponedReason)) {
+        setRescheduleReason(f.postponedReason);
+        setRescheduleCustomReason('');
+      } else {
+        setRescheduleReason('CUSTOM');
+        setRescheduleCustomReason(f.postponedReason);
+      }
+    } else {
+      setRescheduleReason(defaultReason);
+      setRescheduleCustomReason('');
+    }
     setRescheduleNotifyManagers(true);
     setRescheduleSuccessMsg('');
     setRescheduleErrMsg('');
   };
 
+  const handleSelectRescheduleStatus = (nextStatus) => {
+    setRescheduleStatus(nextStatus);
+    setRescheduleErrMsg('');
+
+    if (nextStatus === 'POSTPONED') {
+      // Make date/time optional for Postpone: clear pre-filled old fixture date so it defaults to Outstanding (TBD)
+      if (!rescheduleDate || rescheduleDate === (reschedulingFixture?.date || '')) {
+        setRescheduleDate('');
+        setRescheduleTime('');
+      }
+      if (rescheduleReason === 'Shifted from Saturday to Sunday') {
+        setRescheduleReason('Pending New Date (Outstanding Fixture)');
+      }
+    } else if (nextStatus === 'RESCHEDULED') {
+      if (!rescheduleTime) {
+        setRescheduleTime(reschedulingFixture?.originalTime || reschedulingFixture?.time || '15:30');
+      }
+      if (rescheduleReason === 'Pending New Date (Outstanding Fixture)') {
+        setRescheduleReason('Shifted from Saturday to Sunday');
+      }
+    }
+  };
+
   const handleExecuteReschedule = async (e) => {
     e.preventDefault();
     if (!reschedulingFixture) return;
+
+    if (rescheduleStatus === 'RESCHEDULED' && !rescheduleDate) {
+      setRescheduleErrMsg('Please choose a new match date to reschedule, or switch to "Postpone Match" to leave the date open (Outstanding).');
+      return;
+    }
+
     setRescheduleLoading(true);
     setRescheduleErrMsg('');
     setRescheduleSuccessMsg('');
 
     const finalReason = rescheduleReason === 'CUSTOM' ? rescheduleCustomReason : rescheduleReason;
+    const isUndatedHold = rescheduleStatus === 'POSTPONED' || rescheduleStatus === 'CANCELLED';
 
     try {
       const res = await api.rescheduleFixture(reschedulingFixture._id, {
         status: rescheduleStatus,
-        date: rescheduleDate,
-        time: rescheduleTime,
+        date: isUndatedHold && !rescheduleDate ? '' : rescheduleDate,
+        time: isUndatedHold && !rescheduleDate ? (rescheduleTime || '') : rescheduleTime,
         venue: rescheduleVenue,
         reason: finalReason,
         notifyManagers: rescheduleNotifyManagers
@@ -3766,7 +3821,7 @@ export default function AdminPortal({ onExit }) {
                           { id: 'LIVE', label: 'Live Now' },
                           { id: 'UPCOMING', label: 'Upcoming' },
                           { id: 'FT', label: 'Full Time' },
-                          { id: 'POSTPONED', label: 'Rescheduled / Hold' }
+                          { id: 'POSTPONED', label: 'Outstanding / Hold' }
                         ].map(st => (
                           <button
                             key={st.id}
@@ -3804,14 +3859,16 @@ export default function AdminPortal({ onExit }) {
                         const awayStartersCount = f.awayLineup?.startingXI?.length || 0;
 
                         // 3-Hour Cutoff Detection
-                        const fixtureDateTime = new Date(`${f.date}T${f.time || '16:00'}:00`);
+                        const hasValidDate = Boolean(f.date && /^\d{4}-\d{2}-\d{2}/.test(f.date));
+                        const fixtureDateTime = hasValidDate ? new Date(`${f.date}T${f.time || '16:00'}:00`) : null;
                         const now = new Date();
-                        const diffHours = (fixtureDateTime - now) / (1000 * 60 * 60);
+                        const diffHours = fixtureDateTime ? (fixtureDateTime - now) / (1000 * 60 * 60) : 999;
                         const isUpcoming = f.status === 'UPCOMING';
-                        const isCutoffPeriod = isUpcoming && diffHours > 0 && diffHours <= 3;
-                        const isOverdueLineup = isUpcoming && diffHours <= 0;
+                        const isCutoffPeriod = hasValidDate && isUpcoming && diffHours > 0 && diffHours <= 3;
+                        const isOverdueLineup = hasValidDate && isUpcoming && diffHours <= 0;
                         const cutoffAlert = (isCutoffPeriod || isOverdueLineup) && (!homeLineupLocked || !awayLineupLocked);
                         const reminderState = lineupReminderStatus[f._id];
+                        const isOutstanding = f.status === 'POSTPONED' && !f.date;
 
                         return (
                           <div key={f._id} className="pt-4 pb-1 space-y-3">
@@ -3834,7 +3891,7 @@ export default function AdminPortal({ onExit }) {
                                       ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold'
                                       : 'bg-white/10 text-slate-300'
                                   }`}>
-                                    {f.status}
+                                    {isOutstanding ? 'OUTSTANDING (POSTPONED)' : f.status}
                                   </span>
                                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-400">
                                     {f.stage && /^matchday\s*\d+$/i.test(f.stage.trim())
@@ -3853,12 +3910,16 @@ export default function AdminPortal({ onExit }) {
                                   )}
                                 </div>
                                 <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-2 flex-wrap">
-                                  <span>📅 {f.date} at {f.time}</span>
+                                  {f.date ? (
+                                    <span>📅 {f.date}{f.time ? ` at ${f.time}` : ''}</span>
+                                  ) : (
+                                    <span className="text-amber-300 font-bold">⏳ Date TBD — Outstanding Fixture</span>
+                                  )}
                                   <span>•</span>
                                   <span>📍 {f.venue}</span>
                                   {f.originalDate && f.originalDate !== f.date && (
                                     <span className="text-[10px] text-cyan-400 font-mono">
-                                      (Shifted from {f.originalDate} {f.originalTime || ''})
+                                      (Was {f.originalDate} {f.originalTime || ''})
                                     </span>
                                   )}
                                 </div>
@@ -7645,14 +7706,14 @@ export default function AdminPortal({ onExit }) {
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
-                    { id: 'RESCHEDULED', label: '⏱ Reschedule / Shift', desc: 'Shift match to a new date or kickoff time' },
-                    { id: 'POSTPONED', label: '⚠️ Postpone Match', desc: 'Match cannot be played today; put on hold' },
+                    { id: 'RESCHEDULED', label: '⏱ Reschedule / Shift', desc: 'Set a specific new date & kickoff time' },
+                    { id: 'POSTPONED', label: '⚠️ Postpone Match', desc: 'Rule as Outstanding (Date optional / TBD)' },
                     { id: 'CANCELLED', label: '🚫 Cancel Match', desc: 'Match abandoned or called off' }
                   ].map(opt => (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setRescheduleStatus(opt.id)}
+                      onClick={() => handleSelectRescheduleStatus(opt.id)}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                         rescheduleStatus === opt.id
                           ? 'bg-[#00E676]/15 border-[#00E676] text-white shadow-sm'
@@ -7676,6 +7737,7 @@ export default function AdminPortal({ onExit }) {
                   onChange={(e) => setRescheduleReason(e.target.value)}
                   className="w-full bg-[#121622] border border-[#2B3145] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
                 >
+                  <option value="Pending New Date (Outstanding Fixture)">⏳ Pending New Date (Outstanding Fixture)</option>
                   <option value="Shifted from Saturday to Sunday">📅 Shifted from Saturday to Sunday</option>
                   <option value="Heavy Rain / Pitch Waterlogged">🌧 Heavy Rain / Pitch Waterlogged</option>
                   <option value="Security & Public Safety Precautions">🛡 Security & Public Safety Precautions</option>
@@ -7700,22 +7762,46 @@ export default function AdminPortal({ onExit }) {
               {/* 3. New Match Date, Time & Venue (Only if not Cancelled) */}
               {rescheduleStatus !== 'CANCELLED' && (
                 <div className="space-y-3 bg-[#090B10] border border-[#202536] p-3.5 rounded-2xl">
-                  <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
-                    <span>New Schedule Details</span>
+                  <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between gap-2 flex-wrap">
+                    <span>{rescheduleStatus === 'POSTPONED' ? 'Schedule Details (Date Optional)' : 'New Schedule Details'}</span>
                     {reschedulingFixture.date && (
                       <span className="text-[10px] text-slate-500 font-mono">
-                        Original: {reschedulingFixture.date} at {reschedulingFixture.time}
+                        Original: {reschedulingFixture.date}{reschedulingFixture.time ? ` at ${reschedulingFixture.time}` : ''}
                       </span>
                     )}
                   </div>
 
+                  {rescheduleStatus === 'POSTPONED' && (
+                    <div className={`p-2.5 rounded-xl border text-[11px] leading-snug flex items-center justify-between gap-2 ${
+                      !rescheduleDate
+                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                        : 'bg-white/5 border-white/10 text-slate-300'
+                    }`}>
+                      <span>
+                        {!rescheduleDate
+                          ? '⏳ Date left blank — match will be ruled as OUTSTANDING (Date TBD) until you reschedule it.'
+                          : 'Proposed date set — or clear date to rule as Outstanding (Date TBD).'}
+                      </span>
+                      {rescheduleDate && (
+                        <button
+                          type="button"
+                          onClick={() => { setRescheduleDate(''); setRescheduleTime(''); }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-[10px] shrink-0 cursor-pointer border border-amber-500/30"
+                        >
+                          Clear Date (TBD)
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="block text-[10px] font-bold text-slate-400 uppercase">
-                        {rescheduleStatus === 'POSTPONED' ? 'Proposed Date (or leave for TBD)' : 'New Match Date *'}
+                        {rescheduleStatus === 'POSTPONED' ? 'Proposed Date (Optional — blank = Outstanding)' : 'New Match Date *'}
                       </label>
                       <input
                         type="date"
+                        required={rescheduleStatus === 'RESCHEDULED'}
                         value={rescheduleDate}
                         onChange={(e) => setRescheduleDate(e.target.value)}
                         className="w-full bg-[#121622] border border-[#2B3145] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
@@ -7724,10 +7810,11 @@ export default function AdminPortal({ onExit }) {
 
                     <div className="space-y-1">
                       <label className="block text-[10px] font-bold text-slate-400 uppercase">
-                        Kickoff Time *
+                        {rescheduleStatus === 'POSTPONED' ? 'Kickoff Time (Optional)' : 'Kickoff Time *'}
                       </label>
                       <input
                         type="time"
+                        required={rescheduleStatus === 'RESCHEDULED'}
                         value={rescheduleTime}
                         onChange={(e) => setRescheduleTime(e.target.value)}
                         className="w-full bg-[#121622] border border-[#2B3145] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
@@ -7789,7 +7876,11 @@ export default function AdminPortal({ onExit }) {
                   ) : (
                     <>
                       <Check className="w-4 h-4" />
-                      <span>Confirm & Broadcast Shift</span>
+                      <span>
+                        {rescheduleStatus === 'POSTPONED' && !rescheduleDate
+                          ? 'Rule as Outstanding (Postpone)'
+                          : 'Confirm & Broadcast Shift'}
+                      </span>
                     </>
                   )}
                 </button>
