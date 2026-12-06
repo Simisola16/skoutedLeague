@@ -1,7 +1,7 @@
 // Skouted Youth League Championship - Service Worker
-// Version: 1.0.3
+// Version: 1.0.4
 
-const CACHE_NAME = 'syl-pwa-cache-v3';
+const CACHE_NAME = 'syl-pwa-cache-v4';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -136,10 +136,8 @@ self.addEventListener('push', (event) => {
     body: 'Live matchday update!',
     icon: '/icon-192.png',
     badge: '/badge-96.png',
-    tag: 'syl-match-alert',
-    vibrate: [180, 75, 180],
+    vibrate: [280, 90, 280],
     renotify: true,
-    silent: false,
     requireInteraction: false,
     timestamp: Date.now(),
     data: { url: '/fixtures', secondaryUrl: '/table' }
@@ -179,10 +177,6 @@ self.addEventListener('push', (event) => {
     body: payload.body || 'Live matchday update!',
     icon: resolveAssetUrl(payload.icon, '/icon-192.png'),
     badge: resolveAssetUrl(payload.badge, '/badge-96.png'),
-    tag: payload.tag || 'syl-match-alert',
-    vibrate: Array.isArray(payload.vibrate) ? payload.vibrate : [180, 75, 180],
-    renotify: payload.renotify !== false,
-    silent: payload.silent === true,
     requireInteraction: Boolean(payload.requireInteraction),
     timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
     dir: payload.dir || 'ltr',
@@ -193,6 +187,18 @@ self.addEventListener('push', (event) => {
       secondaryUrl
     }
   };
+
+  if (payload.tag && typeof payload.tag === 'string' && payload.tag.trim()) {
+    options.tag = payload.tag.trim();
+    options.renotify = payload.renotify !== false;
+  }
+
+  // Only pass silent when explicitly muted; omitting lets Android play full channel sound + vibration
+  if (payload.silent === true) {
+    options.silent = true;
+  } else {
+    options.vibrate = Array.isArray(payload.vibrate) ? payload.vibrate : [280, 90, 280];
+  }
 
   if (payload.image && typeof payload.image === 'string' && payload.image.trim()) {
     options.image = resolveAssetUrl(payload.image, '');
@@ -205,17 +211,23 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'Skouted Youth League';
 
   event.waitUntil(
-    self.registration.showNotification(title, options).catch(() => {
-      // Fallback for browsers that reject actions/image/requireInteraction keys
-      const minimalOptions = {
-        body: options.body,
-        icon: options.icon,
-        badge: options.badge,
-        tag: options.tag,
-        data: options.data
-      };
-      return self.registration.showNotification(title, minimalOptions);
-    })
+    Promise.resolve()
+      .then(() => self.registration.showNotification(title, options))
+      .catch((err) => {
+        console.warn('[SW] Primary showNotification failed, using fallback:', err);
+        const minimalOptions = {
+          body: options.body,
+          icon: options.icon,
+          badge: options.badge,
+          vibrate: [280, 90, 280],
+          data: options.data
+        };
+        if (options.tag) {
+          minimalOptions.tag = options.tag;
+          minimalOptions.renotify = true;
+        }
+        return self.registration.showNotification(title, minimalOptions);
+      })
   );
 });
 
