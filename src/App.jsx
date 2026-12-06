@@ -284,10 +284,28 @@ export default function App() {
     });
 
     socket.on('new_match_event', (newEvent) => {
-      setSelectedFixtureEvents(prev => [...prev, newEvent]);
+      setSelectedFixtureEvents(prev => {
+        if (newEvent?._id && prev.some(e => e._id === newEvent._id)) {
+          return prev
+            .map(e => (e._id === newEvent._id ? newEvent : e))
+            .sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0));
+        }
+        return [...prev, newEvent].sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0));
+      });
       if (newEvent.type === 'GOAL') {
         confetti({ particleCount: 50, spread: 70, origin: { y: 0.6 } });
       }
+    });
+
+    socket.on('match_event_updated', (updatedEvent) => {
+      if (!updatedEvent?._id) return;
+      setSelectedFixtureEvents(prev =>
+        prev.some(e => e._id === updatedEvent._id)
+          ? prev
+              .map(e => (e._id === updatedEvent._id ? updatedEvent : e))
+              .sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0))
+          : prev
+      );
     });
 
     socket.on('standings_updated', (newStandings) => {
@@ -309,6 +327,7 @@ export default function App() {
     return () => {
       socket.off('fixture_updated');
       socket.off('new_match_event');
+      socket.off('match_event_updated');
       socket.off('standings_updated');
       socket.off('leaders_updated');
       socket.off('league_settings_updated');

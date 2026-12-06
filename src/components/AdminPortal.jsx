@@ -238,6 +238,20 @@ export default function AdminPortal({ onExit }) {
   const [eventSuccessMsg, setEventSuccessMsg] = useState('');
   const [directMinuteInput, setDirectMinuteInput] = useState('');
 
+  // Inline Live Event Feed Editing State
+  const [editingEventId, setEditingEventId] = useState(null);
+  const [editEventForm, setEditEventForm] = useState({
+    minute: 0,
+    playerId: '',
+    assistPlayerId: '',
+    inPlayerId: '',
+    outPlayerId: '',
+    description: ''
+  });
+  const [editEventSaving, setEditEventSaving] = useState(false);
+  const [editEventError, setEditEventError] = useState('');
+  const [feedSuccessMsg, setFeedSuccessMsg] = useState('');
+
   // Fixture creation
   const [stage, setStage] = useState('Week 1');
   const [matchday, setMatchday] = useState(1);
@@ -1597,6 +1611,9 @@ export default function AdminPortal({ onExit }) {
 
   // 3. Load active fixture details & squads when selectedFixtureId changes
   useEffect(() => {
+    setEditingEventId(null);
+    setEditEventError('');
+    setFeedSuccessMsg('');
     if (!selectedFixtureId) {
       setActiveFixture(null);
       return;
@@ -1650,16 +1667,37 @@ export default function AdminPortal({ onExit }) {
 
     const handleNewEvent = (newEvent) => {
       if (newEvent.fixture === activeFixture?._id || newEvent.fixture?._id === activeFixture?._id) {
-        setFixtureEvents(prev => [...prev, newEvent]);
+        setFixtureEvents(prev => {
+          if (newEvent._id && prev.some(e => e._id === newEvent._id)) {
+            return prev
+              .map(e => (e._id === newEvent._id ? newEvent : e))
+              .sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0));
+          }
+          return [...prev, newEvent].sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0));
+        });
+      }
+    };
+
+    const handleUpdatedEvent = (updatedEvent) => {
+      if (updatedEvent?.fixture === activeFixture?._id || updatedEvent?.fixture?._id === activeFixture?._id) {
+        setFixtureEvents(prev =>
+          prev.some(e => e._id === updatedEvent._id)
+            ? prev
+                .map(e => (e._id === updatedEvent._id ? updatedEvent : e))
+                .sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0))
+            : prev
+        );
       }
     };
 
     socket.on('fixture_updated', handleFixtureUpdated);
     socket.on('new_match_event', handleNewEvent);
+    socket.on('match_event_updated', handleUpdatedEvent);
 
     return () => {
       socket.off('fixture_updated', handleFixtureUpdated);
       socket.off('new_match_event', handleNewEvent);
+      socket.off('match_event_updated', handleUpdatedEvent);
     };
   }, [activeFixture]);
 
@@ -1859,23 +1897,120 @@ export default function AdminPortal({ onExit }) {
     }
   };
 
-  // Edit Timeline Event Minute
-  const handleEditEventMinute = async (eventItem) => {
-    if (!eventItem?._id || !activeFixture?._id) return;
-    const input = prompt(`Edit minute for ${eventItem.type} (${eventItem.player ? `${eventItem.player.firstName} ${eventItem.player.lastName}` : 'Team'}):`, eventItem.minute);
-    if (input === null) return;
-    const newMin = Math.max(0, Number(input));
-    if (isNaN(newMin)) return alert('Please enter a valid minute number');
+  // Build sorted squad dropdown options for a specific timeline event
+  const getSquadForEvent = (eventItem) => {
+    const evtTeamId = String(eventItem?.team?._id || eventItem?.team || '');
+    const hId = String(activeFixture?.homeTeam?._id || activeFixture?.homeTeam || '');
+    const aId = String(activeFixture?.awayTeam?._id || activeFixture?.awayTeam || '');
+    const baseSquad = evtTeamId === awayIdOrEmpty(aId)
+      ? awayPlayers
+      : (evtTeamId === hId ? homePlayers : [...homePlayers, ...awayPlayers]);
 
+    const byId = new Map();
+    for (const p of baseSquad) {
+      if (p?._id) byId.set(String(p._id), p);
+    }
+    // Preserve currently linked players even if missing from active squad array
+    for (const linked of [eventItem?.player, eventItem?.assistPlayer, eventItem?.inPlayer, eventItem?.outPlayer]) {
+      if (linked && typeof linked === 'object' && linked._id && !byId.has(String(linked._id))) {
+        byId.set(String(linked._id), linked);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => (Number(a.jerseyNumber) || 999) - (Number(b.jerseyNumber) || 999));
+  };
+
+  function awayIdOrEmpty(id) {
+    return id || '__NONE__';
+  }
+
+  // Open Inline Event Editor (Minute, Scorer/Player, Assist, Sub Pair, Note)
+  const handleStartEditEvent = (eventItem) => {
+    if (!eventItem?._id) return;
+    const isSub = eventItem.type === 'SUB_IN' || eventItem.type === 'SUB_OUT' || eventItem.type === 'SUBSTITUTION';
+    const inP = eventItem.inPlayer || eventItem.player;
+    const outP = eventItem.outPlayer || eventItem.assistPlayer;
+    setEditingEventId(eventItem._id);
+    setEditEventError('');
+    setEditEventForm({
+      minute: eventItem.minute ?? 0,
+      playerId: String(eventItem.player?._id || eventItem.player || ''),
+      assistPlayerId: String(eventItem.assistPlayer?._id || eventItem.assistPlayer || ''),
+      inPlayerId: isSub ? String(inP?._id || inP || '') : '',
+      outPlayerId: isSub ? String(outP?._id || outP || '') : '',
+      description: eventItem.description || ''
+    });
+  };
+
+  const handleCancelEditEvent = () => {
+    setEditingEventId(null);
+    setEditEventError('');
+  };
+
+  // Save Inline Edited Timeline Event
+  const handleSaveEditEvent = async (eventItem) => {
+    if (!eventItem?._id || !activeFixture?._id) return;
+    if (editEventForm.minute === '' || editEventForm.minute === null || Number.isNaN(Number(editEventForm.minute))) {
+      setEditEventError('Please enter a valid minute (0–130).');
+      return;
+    }
+    const newMin = Math.min(130, Math.max(0, Math.round(Number(editEventForm.minute))));
+    const isSub = eventItem.type === 'SUB_IN' || eventItem.type === 'SUB_OUT' || eventItem.type === 'SUBSTITUTION';
+
+    if (eventItem.type === 'GOAL' && editEventForm.playerId && editEventForm.assistPlayerId && editEventForm.playerId === editEventForm.assistPlayerId) {
+      setEditEventError('Goal scorer and assist player cannot be the same player.');
+      return;
+    }
+    if (isSub && editEventForm.inPlayerId && editEventForm.outPlayerId && editEventForm.inPlayerId === editEventForm.outPlayerId) {
+      setEditEventError('Player coming ON cannot be the same as player going OFF.');
+      return;
+    }
+
+    setEditEventSaving(true);
+    setEditEventError('');
     try {
-      const res = await api.updateMatchEvent(activeFixture._id, eventItem._id, { minute: newMin });
-      if (res.success && res.data?.events) {
-        setFixtureEvents(res.data.events);
-      } else if (res.success && res.data?.event) {
-        setFixtureEvents(prev => prev.map(e => (e._id === eventItem._id ? res.data.event : e)));
+      const payload = {
+        minute: newMin,
+        description: editEventForm.description
+      };
+      if (isSub) {
+        const squad = getSquadForEvent(eventItem);
+        const inObj = squad.find(p => String(p._id) === String(editEventForm.inPlayerId));
+        const outObj = squad.find(p => String(p._id) === String(editEventForm.outPlayerId));
+        payload.inPlayerId = editEventForm.inPlayerId || null;
+        payload.outPlayerId = editEventForm.outPlayerId || null;
+        payload.playerId = editEventForm.inPlayerId || null;
+        payload.assistPlayerId = editEventForm.outPlayerId || null;
+        if (inObj && outObj) {
+          payload.description = `#${inObj.jerseyNumber ?? '?'} ${inObj.firstName} ${inObj.lastName} on for #${outObj.jerseyNumber ?? '?'} ${outObj.firstName} ${outObj.lastName}`;
+        }
+      } else {
+        payload.playerId = editEventForm.playerId || null;
+        if (eventItem.type === 'GOAL') {
+          payload.assistPlayerId = editEventForm.assistPlayerId || null;
+        }
+      }
+
+      const res = await api.updateMatchEvent(activeFixture._id, eventItem._id, payload);
+      if (res.success) {
+        if (res.data?.events) {
+          setFixtureEvents(res.data.events);
+        } else if (res.data?.event) {
+          setFixtureEvents(prev =>
+            prev
+              .map(e => (e._id === eventItem._id ? res.data.event : e))
+              .sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0))
+          );
+        }
+        setEditingEventId(null);
+        setFeedSuccessMsg('Event updated & player stats synced!');
+        setTimeout(() => setFeedSuccessMsg(''), 3000);
+      } else {
+        setEditEventError(res.error || 'Failed to update event.');
       }
     } catch (err) {
-      alert('Error updating event minute: ' + err.message);
+      setEditEventError(err.message || 'Error updating event.');
+    } finally {
+      setEditEventSaving(false);
     }
   };
 
@@ -3382,10 +3517,18 @@ export default function AdminPortal({ onExit }) {
 
                 {/* 3. Match In-Game Events Timeline (Order 3 on mobile; Left 2 Cols Row 2 on Desktop) */}
                 <div className="lg:col-span-2 order-3 bg-[#131622] border border-[#232838] rounded-3xl p-4 sm:p-5 space-y-3 shadow-xl">
-                  <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
-                    <Flame className="w-4 h-4 text-[#FFB800]" />
-                    <span>Live Event Feed ({fixtureEvents.length})</span>
-                  </h4>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <Flame className="w-4 h-4 text-[#FFB800]" />
+                      <span>Live Event Feed ({fixtureEvents.length})</span>
+                    </h4>
+                    {feedSuccessMsg && (
+                      <span className="text-[11px] font-bold text-[#00E676] bg-[#00E676]/10 border border-[#00E676]/25 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                        <Check className="w-3 h-3" />
+                        <span>{feedSuccessMsg}</span>
+                      </span>
+                    )}
+                  </div>
 
                   {fixtureEvents.length === 0 ? (
                     <div className="py-6 text-center text-xs text-slate-500">
@@ -3395,8 +3538,189 @@ export default function AdminPortal({ onExit }) {
                     <div className="divide-y divide-white/5 space-y-2">
                       {fixtureEvents.map((evt, idx) => {
                         const isSub = evt.type === 'SUB_IN' || evt.type === 'SUB_OUT' || evt.type === 'SUBSTITUTION';
+                        const isGoal = evt.type === 'GOAL';
+                        const isEditing = editingEventId === evt._id;
                         const inPlayer = evt.inPlayer || evt.player;
                         const outPlayer = evt.outPlayer || evt.assistPlayer;
+                        const evtSquad = isEditing ? getSquadForEvent(evt) : [];
+
+                        if (isEditing) {
+                          return (
+                            <div key={evt._id || idx} className="pt-2.5">
+                              <div className="bg-[#0B0E17] border border-[#00E676]/40 rounded-2xl p-3 sm:p-4 space-y-3 shadow-lg">
+                                <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-[11px] font-extrabold text-[#00E676] uppercase tracking-wider">
+                                      Edit {isSub ? '🔄 SUB' : isGoal ? '⚽ GOAL' : evt.type === 'OWN_GOAL' ? '🥅 Own Goal' : evt.type === 'YELLOW_CARD' ? '🟨 Yellow Card' : evt.type === 'RED_CARD' ? '🟥 Red Card' : evt.type}
+                                    </span>
+                                    <span className="text-[10px] font-mono text-slate-300 bg-white/5 border border-white/10 px-2 py-0.5 rounded">
+                                      {evt.team?.shortCode || evt.team?.name || 'Club'}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={handleCancelEditEvent}
+                                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                    title="Cancel edit"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                  {/* Time / Minute */}
+                                  <div className="sm:col-span-3">
+                                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                                      Time (Min)
+                                    </label>
+                                    <div className="relative">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="130"
+                                        value={editEventForm.minute}
+                                        onChange={(e) => setEditEventForm(prev => ({ ...prev, minute: e.target.value }))}
+                                        className="w-full min-h-[40px] bg-[#131622] border border-[#2A3144] rounded-xl pl-3 pr-7 py-2 text-xs text-white font-mono font-bold focus:outline-none focus:border-[#00E676]"
+                                      />
+                                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-[#00E676]">'</span>
+                                    </div>
+                                  </div>
+
+                                  {isSub ? (
+                                    <>
+                                      <div className="sm:col-span-4">
+                                        <label className="block text-[10px] font-bold text-[#00E676] uppercase tracking-wider mb-1">
+                                          Player IN
+                                        </label>
+                                        <select
+                                          value={editEventForm.inPlayerId}
+                                          onChange={(e) => setEditEventForm(prev => ({ ...prev, inPlayerId: e.target.value }))}
+                                          className="w-full min-h-[40px] bg-[#131622] border border-[#00E676]/40 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
+                                        >
+                                          <option value="">-- Select Player IN --</option>
+                                          {evtSquad.map(p => (
+                                            <option key={p._id} value={p._id} disabled={String(p._id) === editEventForm.outPlayerId}>
+                                              #{p.jerseyNumber ?? '?'} {p.firstName} {p.lastName} ({p.position})
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                      <div className="sm:col-span-5">
+                                        <label className="block text-[10px] font-bold text-rose-400 uppercase tracking-wider mb-1">
+                                          Player OUT
+                                        </label>
+                                        <select
+                                          value={editEventForm.outPlayerId}
+                                          onChange={(e) => setEditEventForm(prev => ({ ...prev, outPlayerId: e.target.value }))}
+                                          className="w-full min-h-[40px] bg-[#131622] border border-rose-500/40 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
+                                        >
+                                          <option value="">-- Select Player OUT --</option>
+                                          {evtSquad.map(p => (
+                                            <option key={p._id} value={p._id} disabled={String(p._id) === editEventForm.inPlayerId}>
+                                              #{p.jerseyNumber ?? '?'} {p.firstName} {p.lastName} ({p.position})
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <>
+                                      {/* Scorer / Event Player */}
+                                      <div className={isGoal ? 'sm:col-span-5' : 'sm:col-span-9'}>
+                                        <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                                          {isGoal ? 'Goal Scorer' : evt.type === 'OWN_GOAL' ? 'Player (Own Goal)' : 'Player'}
+                                        </label>
+                                        <select
+                                          value={editEventForm.playerId}
+                                          onChange={(e) => {
+                                            const nextScorer = e.target.value;
+                                            setEditEventForm(prev => ({
+                                              ...prev,
+                                              playerId: nextScorer,
+                                              assistPlayerId: isGoal && prev.assistPlayerId === nextScorer ? '' : prev.assistPlayerId
+                                            }));
+                                          }}
+                                          className="w-full min-h-[40px] bg-[#131622] border border-[#2A3144] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
+                                        >
+                                          <option value="">-- Select Squad Player --</option>
+                                          {evtSquad.map(p => (
+                                            <option key={p._id} value={p._id}>
+                                              #{p.jerseyNumber ?? '?'} {p.firstName} {p.lastName} ({p.position})
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      {/* Assist Player (only for GOAL) */}
+                                      {isGoal && (
+                                        <div className="sm:col-span-4">
+                                          <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                                            Assist By (Optional)
+                                          </label>
+                                          <select
+                                            value={editEventForm.assistPlayerId}
+                                            onChange={(e) => setEditEventForm(prev => ({ ...prev, assistPlayerId: e.target.value }))}
+                                            className="w-full min-h-[40px] bg-[#131622] border border-[#2A3144] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
+                                          >
+                                            <option value="">-- No Assist / Solo --</option>
+                                            {evtSquad.map(p => (
+                                              <option key={p._id} value={p._id} disabled={Boolean(editEventForm.playerId) && String(p._id) === editEventForm.playerId}>
+                                                #{p.jerseyNumber ?? '?'} {p.firstName} {p.lastName} ({p.position})
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                      )}
+                                    </>
+                                  )}
+
+                                  {/* Optional Note (non-sub events) */}
+                                  {!isSub && (
+                                    <div className="sm:col-span-12">
+                                      <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                                        Note (Optional)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        placeholder="e.g. Header from corner kick, Penalty..."
+                                        value={editEventForm.description}
+                                        onChange={(e) => setEditEventForm(prev => ({ ...prev, description: e.target.value }))}
+                                        className="w-full min-h-[38px] bg-[#131622] border border-[#2A3144] rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#00E676]"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+
+                                {editEventError && (
+                                  <div className="text-[11px] font-medium text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{editEventError}</span>
+                                  </div>
+                                )}
+
+                                <div className="flex items-center justify-end gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={handleCancelEditEvent}
+                                    disabled={editEventSaving}
+                                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold border border-white/10 transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveEditEvent(evt)}
+                                    disabled={editEventSaving}
+                                    className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#00E676] hover:bg-[#00c968] text-black text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-[#00E676]/20 transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>{editEventSaving ? 'Saving...' : 'Save Changes'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
 
                         return (
                           <div key={evt._id || idx} className="pt-2.5 flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2">
@@ -3438,13 +3762,16 @@ export default function AdminPortal({ onExit }) {
                                     {evt.type === 'VAR' && '📺 VAR Check'}
                                     {evt.type === 'VAR_DECISION' && '📺 VAR Decision'}
                                     {evt.type === 'OWN_GOAL' && '🥅 Own Goal'}
+                                    {evt.type === 'PENALTY_MISSED' && '❌ Penalty Missed'}
                                   </span>
                                   <span className="text-slate-300 truncate font-medium">
-                                    {evt.player ? `${evt.player.firstName} ${evt.player.lastName}` : (evt.description || 'Squad')}
+                                    {evt.player
+                                      ? `${evt.player.jerseyNumber != null ? `#${evt.player.jerseyNumber} ` : ''}${evt.player.firstName} ${evt.player.lastName}`
+                                      : (evt.description || 'Squad')}
                                   </span>
                                   {evt.assistPlayer && (
                                     <span className="text-[10px] text-slate-400 font-mono">
-                                      (Assist: {evt.assistPlayer.firstName} {evt.assistPlayer.lastName})
+                                      (Assist: {evt.assistPlayer.jerseyNumber != null ? `#${evt.assistPlayer.jerseyNumber} ` : ''}{evt.assistPlayer.firstName} {evt.assistPlayer.lastName})
                                     </span>
                                   )}
                                 </>
@@ -3452,14 +3779,14 @@ export default function AdminPortal({ onExit }) {
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                              <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
+                              <span className="text-[10px] text-slate-400 font-mono">
                                 {evt.team?.shortCode || evt.team?.name}
                               </span>
                               <button
                                 type="button"
-                                onClick={() => handleEditEventMinute(evt)}
+                                onClick={() => handleStartEditEvent(evt)}
                                 className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-[#00E676] text-[11px] font-mono border border-white/10 flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Edit timeline minute"
+                                title="Edit event player, assist & minute"
                               >
                                 <Edit2 className="w-3 h-3" />
                                 <span>Edit</span>
