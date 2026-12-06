@@ -1,12 +1,13 @@
 // Skouted Youth League Championship - Service Worker
-// Version: 1.0.2
+// Version: 1.0.3
 
-const CACHE_NAME = 'syl-pwa-cache-v2';
+const CACHE_NAME = 'syl-pwa-cache-v3';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
   '/logo.png',
+  '/badge-96.png',
   '/icon-192.png',
   '/icon-512.png',
   '/icon-maskable-512.png'
@@ -95,55 +96,160 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Push Event: Display System Notification on Mobile Device / Desktop
+const LEGACY_HASH_ROUTES = {
+  '#fixtures': '/fixtures',
+  '#standings': '/table',
+  '#table': '/table',
+  '#stats': '/stats',
+  '#top-scorers': '/stats',
+  '#leaders': '/stats'
+};
+
+function resolveAssetUrl(rawUrl, fallbackPath) {
+  const origin = self.location.origin || 'https://skoutedyouthleague.com';
+  const candidate = typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : fallbackPath;
+  if (!candidate) return '';
+  if (/^https?:\/\//i.test(candidate)) return candidate;
+  return `${origin}${candidate.startsWith('/') ? candidate : `/${candidate}`}`;
+}
+
+function normalizeRouteUrl(rawUrl) {
+  const origin = self.location.origin || 'https://skoutedyouthleague.com';
+  const fallback = `${origin}/fixtures`;
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return fallback;
+  try {
+    const parsed = new URL(rawUrl.trim(), origin);
+    if (parsed.origin === origin && parsed.pathname === '/' && parsed.hash) {
+      const mapped = LEGACY_HASH_ROUTES[parsed.hash.toLowerCase()];
+      if (mapped) return `${origin}${mapped}`;
+    }
+    return parsed.href;
+  } catch {
+    return fallback;
+  }
+}
+
+// Push Event: Display Native-Style System Notification on Mobile / Desktop
 self.addEventListener('push', (event) => {
   let payload = {
-    title: '⚽ Skouted Youth League',
+    title: 'Skouted Youth League',
     body: 'Live matchday update!',
     icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    badge: '/badge-96.png',
     tag: 'syl-match-alert',
-    vibrate: [200, 100, 200, 100, 200],
-    data: { url: '/#fixtures' }
+    vibrate: [180, 75, 180],
+    renotify: true,
+    silent: false,
+    requireInteraction: false,
+    timestamp: Date.now(),
+    data: { url: '/fixtures', secondaryUrl: '/table' }
   };
 
   if (event.data) {
     try {
-      payload = { ...payload, ...event.data.json() };
-    } catch (err) {
+      const parsed = event.data.json();
+      payload = {
+        ...payload,
+        ...parsed,
+        data: {
+          ...payload.data,
+          ...(parsed && typeof parsed.data === 'object' ? parsed.data : {})
+        }
+      };
+    } catch {
       payload.body = event.data.text() || payload.body;
     }
   }
 
+  const primaryUrl = normalizeRouteUrl(payload.data?.url || payload.url || '/fixtures');
+  const secondaryUrl = normalizeRouteUrl(payload.data?.secondaryUrl || payload.secondaryUrl || '/table');
+  const rawActions = Array.isArray(payload.actions) && payload.actions.length > 0
+    ? payload.actions
+    : [
+        { action: 'open', title: 'Live Scores' },
+        { action: 'standings', title: 'Standings' }
+      ];
+
+  const sanitizedActions = rawActions
+    .filter((a) => a && typeof a.action === 'string' && typeof a.title === 'string')
+    .slice(0, 2)
+    .map((a) => ({ action: a.action, title: a.title }));
+
   const options = {
-    body: payload.body,
-    icon: payload.icon || '/icon-192.png',
-    badge: payload.badge || '/icon-192.png',
+    body: payload.body || 'Live matchday update!',
+    icon: resolveAssetUrl(payload.icon, '/icon-192.png'),
+    badge: resolveAssetUrl(payload.badge, '/badge-96.png'),
     tag: payload.tag || 'syl-match-alert',
-    vibrate: payload.vibrate || [200, 100, 200, 100, 200],
-    renotify: true,
-    data: payload.data || { url: '/#fixtures' },
-    actions: [
-      { action: 'open', title: '👀 View Match' }
-    ]
+    vibrate: Array.isArray(payload.vibrate) ? payload.vibrate : [180, 75, 180],
+    renotify: payload.renotify !== false,
+    silent: payload.silent === true,
+    requireInteraction: Boolean(payload.requireInteraction),
+    timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
+    dir: payload.dir || 'ltr',
+    lang: payload.lang || 'en',
+    data: {
+      ...payload.data,
+      url: primaryUrl,
+      secondaryUrl
+    }
   };
 
+  if (payload.image && typeof payload.image === 'string' && payload.image.trim()) {
+    options.image = resolveAssetUrl(payload.image, '');
+  }
+
+  if (sanitizedActions.length > 0) {
+    options.actions = sanitizedActions;
+  }
+
+  const title = payload.title || 'Skouted Youth League';
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, options)
+    self.registration.showNotification(title, options).catch(() => {
+      // Fallback for browsers that reject actions/image/requireInteraction keys
+      const minimalOptions = {
+        body: options.body,
+        icon: options.icon,
+        badge: options.badge,
+        tag: options.tag,
+        data: options.data
+      };
+      return self.registration.showNotification(title, minimalOptions);
+    })
   );
 });
 
-// Notification Click Event: Focus or Open App
+// Notification Click Event: Route Action Buttons & Focus or Open App
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || '/#fixtures';
+  const action = event.action || 'open';
+  if (action === 'dismiss') return;
+
+  const data = event.notification.data || {};
+  let rawTarget = data.url || '/fixtures';
+
+  if (data.actionUrls && typeof data.actionUrls[action] === 'string') {
+    rawTarget = data.actionUrls[action];
+  } else if (action === 'standings' || action === 'table') {
+    rawTarget = data.secondaryUrl || '/table';
+  } else if (action === 'stats' || action === 'scorers') {
+    rawTarget = data.secondaryUrl || '/stats';
+  } else if (action === 'fixtures') {
+    rawTarget = data.secondaryUrl || '/fixtures';
+  }
+
+  const targetUrl = normalizeRouteUrl(rawTarget);
 
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
-        if (client.url.includes(self.location.origin) && 'focus' in client) {
-          if ('navigate' in client && targetUrl) {
-            client.navigate(targetUrl);
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          if ('navigate' in client && client.url !== targetUrl) {
+            try {
+              await client.navigate(targetUrl);
+            } catch {
+              // Ignore navigation errors on suspended tabs and still focus
+            }
           }
           return client.focus();
         }
