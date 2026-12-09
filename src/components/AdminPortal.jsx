@@ -102,10 +102,14 @@ export default function AdminPortal({ onExit }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [isSyncingMobile, setIsSyncingMobile] = useState(false);
-  const [showManualFixtureForm, setShowManualFixtureForm] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
+  const [showManualFixtureForm, setShowManualFixtureForm] = useState(false);
   const [adminFixtureSearch, setAdminFixtureSearch] = useState('');
+  const [adminFixtureClubFilter, setAdminFixtureClubFilter] = useState('ALL');
+  const [adminFixtureOpponentFilter, setAdminFixtureOpponentFilter] = useState('ALL');
   const [adminFixtureStatusFilter, setAdminFixtureStatusFilter] = useState('ALL');
   const [adminFixtureWeekFilter, setAdminFixtureWeekFilter] = useState('ALL');
+  const [adminFixtureLegFilter, setAdminFixtureLegFilter] = useState('ALL');
+  const [operatorFixtureSearch, setOperatorFixtureSearch] = useState('');
   const [adminStats, setAdminStats] = useState({
     teamsCount: 0,
     pendingTeamsCount: 0,
@@ -3055,26 +3059,59 @@ export default function AdminPortal({ onExit }) {
           <div className="space-y-4">
             
             {/* Fixture Selector Strip */}
-            <div className="bg-[#121520] border border-[#222738] rounded-2xl p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
+            <div className="bg-[#121520] border border-[#222738] rounded-2xl p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-300 shrink-0">
                 <Radio className="w-4 h-4 text-rose-500 animate-pulse" />
                 <span>Select Target Match:</span>
               </div>
-              <select
-                value={selectedFixtureId}
-                onChange={(e) => setSelectedFixtureId(e.target.value)}
-                className="min-h-[44px] bg-[#090B10] border border-[#232838] rounded-xl px-3 py-2.5 text-xs text-white font-medium focus:outline-none focus:border-rose-500 flex-1 sm:max-w-md"
-              >
-                {fixtures.length === 0 ? (
-                  <option value="">No fixtures scheduled yet</option>
-                ) : (
-                  fixtures.map(f => (
-                    <option key={f._id} value={f._id}>
-                      [{f.status}] {f.homeTeam?.name || 'Home'} vs {f.awayTeam?.name || 'Away'} ({f.homeScore ?? 0} - {f.awayScore ?? 0}) • {f.stage}
-                    </option>
-                  ))
-                )}
-              </select>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 sm:justify-end">
+                <div className="relative sm:w-52">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                  <input
+                    type="text"
+                    value={operatorFixtureSearch}
+                    onChange={(e) => setOperatorFixtureSearch(e.target.value)}
+                    placeholder="Filter club or week..."
+                    className="w-full min-h-[42px] bg-[#090B10] border border-[#232838] rounded-xl pl-8 pr-7 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
+                  />
+                  {operatorFixtureSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setOperatorFixtureSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <select
+                  value={selectedFixtureId}
+                  onChange={(e) => setSelectedFixtureId(e.target.value)}
+                  className="min-h-[42px] bg-[#090B10] border border-[#232838] rounded-xl px-3 py-2 text-xs text-white font-medium focus:outline-none focus:border-rose-500 flex-1 sm:max-w-md"
+                >
+                  {fixtures.length === 0 ? (
+                    <option value="">No fixtures scheduled yet</option>
+                  ) : (
+                    fixtures
+                      .filter(f => {
+                        if (f._id === selectedFixtureId) return true;
+                        const tokens = operatorFixtureSearch
+                          .toLowerCase()
+                          .replace(/\b(vs|v)\b/g, ' ')
+                          .split(/[\s,/|-]+/)
+                          .filter(Boolean);
+                        if (!tokens.length) return true;
+                        const hay = `${f.homeTeam?.name || ''} ${f.homeTeam?.shortCode || ''} ${f.awayTeam?.name || ''} ${f.awayTeam?.shortCode || ''} ${f.stage || ''} week ${f.matchday || ''} md ${f.matchday || ''} ${f.status || ''} ${f.date || ''}`.toLowerCase();
+                        return tokens.every(tok => hay.includes(tok));
+                      })
+                      .map(f => (
+                        <option key={f._id} value={f._id}>
+                          [{f.status}] {f.homeTeam?.shortCode || f.homeTeam?.name || 'Home'} vs {f.awayTeam?.shortCode || f.awayTeam?.name || 'Away'} ({f.homeScore ?? 0}-{f.awayScore ?? 0}) • Wk {f.matchday || 1}
+                        </option>
+                      ))
+                  )}
+                </select>
+              </div>
             </div>
 
             {!activeFixture ? (
@@ -3819,85 +3856,52 @@ export default function AdminPortal({ onExit }) {
         {adminTab === 'fixtures' && (
           <div className="space-y-4 sm:space-y-6">
 
-            {/* Mobile Quick Fixture Actions Bar */}
-            <div className="lg:hidden grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoScheduleErrMsg('');
-                  setAutoScheduleSuccessMsg('');
-                  setShowAutoScheduleModal(true);
-                }}
-                className="min-h-[44px] px-3 py-2.5 rounded-2xl bg-gradient-to-r from-[#00E676] to-[#00C853] text-black font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-[#00E676]/20 cursor-pointer"
-              >
-                <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                <span>⚡ Auto-Schedule</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowManualFixtureForm(prev => !prev)}
-                className={`min-h-[44px] px-3 py-2.5 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 border cursor-pointer transition-colors ${
-                  showManualFixtureForm
-                    ? 'bg-white/15 border-white/25 text-white'
-                    : 'bg-[#131622] border-[#232838] text-slate-200 hover:text-white'
-                }`}
-              >
-                <Plus className={`w-3.5 h-3.5 shrink-0 transition-transform ${showManualFixtureForm ? 'rotate-45 text-rose-400' : 'text-[#00E676]'}`} />
-                <span>{showManualFixtureForm ? 'Hide Scheduler' : 'Manual Match'}</span>
-              </button>
-            </div>
-            
-            {/* Automated Tournament Fixtures Engine Hero Banner (Desktop) */}
-            <div className="hidden lg:block relative overflow-hidden bg-gradient-to-br from-[#121828] via-[#151D30] to-[#0D1220] border border-[#2B354F] rounded-3xl p-6 sm:p-7 shadow-2xl">
-              <div className="absolute top-0 right-0 w-80 h-80 bg-[#00E676]/10 rounded-full blur-3xl pointer-events-none -translate-y-1/2 translate-x-1/3" />
-              <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-                <div className="space-y-2 max-w-2xl">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#00E676]/15 border border-[#00E676]/30 text-[#00E676] text-xs font-mono font-bold tracking-wide">
-                    <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-                    <span>ALGORITHMIC FIXTURE SCHEDULER</span>
-                  </div>
-                  <h3 className="text-xl sm:text-2xl font-display font-black text-white tracking-tight">
-                    Automated Tournament Fixture Engine
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Generate mathematically balanced round-robin match schedules for the 12-club youth league championship with automated venue allocation, time slot distribution, and real-time manager notifications in one click.
-                  </p>
-                  
-                  {/* Status pills */}
-                  <div className="flex flex-wrap items-center gap-2.5 pt-2 text-xs font-mono">
-                    <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-slate-300">
-                      <strong className="text-[#00E676]">{teams.length}</strong> Registered Clubs
-                    </span>
-                    <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-slate-300">
-                      <strong className="text-[#00E676]">22</strong> Matchdays (Home & Away)
-                    </span>
-                    <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-slate-300">
-                      <strong className="text-white">{fixtures.length}</strong> Scheduled Matches
-                    </span>
-                  </div>
+            {/* Compact Top Fixture Actions Bar (Mobile & Desktop — keeps fixture finder immediately visible) */}
+            <div className="bg-[#131622] border border-[#232838] rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-[#00E676]" />
+                  <h3 className="font-extrabold text-sm sm:text-base text-white">Fixtures &amp; Schedule</h3>
                 </div>
-
-                <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 w-full sm:w-auto shrink-0">
-                  <button
-                    onClick={() => {
-                      setAutoScheduleErrMsg('');
-                      setAutoScheduleSuccessMsg('');
-                      setShowAutoScheduleModal(true);
-                    }}
-                    className="px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#00E676] to-[#00C853] hover:from-[#34f195] hover:to-[#00E676] text-black font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2.5 shadow-xl shadow-[#00E676]/25 transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
-                  >
-                    <Wand2 className="w-4 h-4 text-black" />
-                    <span>⚡ Auto-Generate Tournament Schedule</span>
-                  </button>
-                  <span className="text-[11px] text-center text-slate-400 font-mono">
-                    Berger circle algorithm • Zero self-matchups
+                <div className="flex items-center gap-1.5 text-[11px] font-mono">
+                  <span className="px-2 py-0.5 rounded-lg bg-black/40 border border-white/10 text-slate-300">
+                    <strong className="text-[#00E676]">{teams.length}</strong> Clubs
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-black/40 border border-white/10 text-slate-300">
+                    <strong className="text-white">{fixtures.length}</strong> Matches
                   </span>
                 </div>
               </div>
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAutoScheduleErrMsg('');
+                    setAutoScheduleSuccessMsg('');
+                    setShowAutoScheduleModal(true);
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#00E676] to-[#00C853] hover:from-[#34f195] hover:to-[#00E676] text-black font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-[#00E676]/20 cursor-pointer transition-all"
+                >
+                  <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Auto-Schedule</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowManualFixtureForm(prev => !prev)}
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border cursor-pointer transition-colors ${
+                    showManualFixtureForm
+                      ? 'bg-white/15 border-white/25 text-white'
+                      : 'bg-[#090B10] border-[#232838] text-slate-200 hover:text-white hover:border-white/20'
+                  }`}
+                >
+                  <Plus className={`w-3.5 h-3.5 shrink-0 transition-transform ${showManualFixtureForm ? 'rotate-45 text-rose-400' : 'text-[#00E676]'}`} />
+                  <span>{showManualFixtureForm ? 'Hide Scheduler' : 'Add Match'}</span>
+                </button>
+              </div>
             </div>
 
-            {/* Fixture Creator Form (Always shown on desktop; collapsible on mobile) */}
-            <div className={`${showManualFixtureForm ? 'block' : 'hidden lg:block'} bg-[#131622] border border-[#232838] rounded-3xl p-4 sm:p-6 shadow-xl space-y-4`}>
+            {/* Fixture Creator Form (Collapsible on Mobile & Desktop, auto-open when 0 fixtures) */}
+            <div className={`${(showManualFixtureForm || fixtures.length === 0) ? 'block' : 'hidden'} bg-[#131622] border border-[#232838] rounded-3xl p-4 sm:p-6 shadow-xl space-y-4`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/5">
                 <div className="flex items-center gap-2">
                   <Calendar className="w-5 h-5 text-[#00E676]" />
@@ -4069,14 +4073,78 @@ export default function AdminPortal({ onExit }) {
 
             {/* Existing Fixtures List */}
             {(() => {
-              const q = adminFixtureSearch.trim().toLowerCase();
+              // Build sorted club list from teams + fixture references
+              const clubMap = new Map();
+              for (const t of teams) {
+                if (t?._id) {
+                  clubMap.set(String(t._id), {
+                    id: String(t._id),
+                    name: t.name || 'Club',
+                    shortCode: t.shortCode || t.name || 'CLB',
+                    logo: t.logo || ''
+                  });
+                }
+              }
+              for (const f of fixtures) {
+                for (const side of [f.homeTeam, f.awayTeam]) {
+                  if (side && typeof side === 'object' && side._id && !clubMap.has(String(side._id))) {
+                    clubMap.set(String(side._id), {
+                      id: String(side._id),
+                      name: side.name || 'Club',
+                      shortCode: side.shortCode || side.name || 'CLB',
+                      logo: side.logo || ''
+                    });
+                  }
+                }
+              }
+              const clubOptions = Array.from(clubMap.values()).sort((a, b) =>
+                (a.shortCode || a.name).localeCompare(b.shortCode || b.name)
+              );
+
+              const clubCountMap = {};
+              for (const f of fixtures) {
+                const hId = String(f.homeTeam?._id || f.homeTeam || '');
+                const aId = String(f.awayTeam?._id || f.awayTeam || '');
+                if (hId) clubCountMap[hId] = (clubCountMap[hId] || 0) + 1;
+                if (aId) clubCountMap[aId] = (clubCountMap[aId] || 0) + 1;
+              }
+
+              const searchTokens = adminFixtureSearch
+                .trim()
+                .toLowerCase()
+                .replace(/\b(vs|v)\b/g, ' ')
+                .split(/[\s,/|-]+/)
+                .filter(Boolean);
+
               const filteredAdminFixtures = fixtures.filter(f => {
-                const matchSearch = !q ||
-                  (f.homeTeam?.name || '').toLowerCase().includes(q) ||
-                  (f.homeTeam?.shortCode || '').toLowerCase().includes(q) ||
-                  (f.awayTeam?.name || '').toLowerCase().includes(q) ||
-                  (f.awayTeam?.shortCode || '').toLowerCase().includes(q) ||
-                  (f.venue || '').toLowerCase().includes(q);
+                const hId = String(f.homeTeam?._id || f.homeTeam || '');
+                const aId = String(f.awayTeam?._id || f.awayTeam || '');
+
+                const matchClub = adminFixtureClubFilter === 'ALL' ||
+                  hId === adminFixtureClubFilter ||
+                  aId === adminFixtureClubFilter;
+
+                const matchOpponent = adminFixtureClubFilter === 'ALL' ||
+                  adminFixtureOpponentFilter === 'ALL' ||
+                  (hId === adminFixtureClubFilter && aId === adminFixtureOpponentFilter) ||
+                  (aId === adminFixtureClubFilter && hId === adminFixtureOpponentFilter);
+
+                const searchableText = [
+                  f.homeTeam?.name || '',
+                  f.homeTeam?.shortCode || '',
+                  f.awayTeam?.name || '',
+                  f.awayTeam?.shortCode || '',
+                  f.venue || '',
+                  f.stage || '',
+                  f.matchday ? `week ${f.matchday} wk ${f.matchday} matchday ${f.matchday} md ${f.matchday}` : '',
+                  f.leg ? `leg ${f.leg}` : '',
+                  f.date || '',
+                  f.status || ''
+                ].join(' ').toLowerCase();
+
+                const matchSearch = searchTokens.length === 0 ||
+                  searchTokens.every(tok => searchableText.includes(tok));
+
                 const isLive = f.status?.includes('HALF') || f.status === 'HT';
                 const isDisrupted = ['POSTPONED', 'RESCHEDULED', 'CANCELLED', 'ABANDONED'].includes(f.status);
                 const matchStatus = adminFixtureStatusFilter === 'ALL' ||
@@ -4084,25 +4152,146 @@ export default function AdminPortal({ onExit }) {
                   (adminFixtureStatusFilter === 'UPCOMING' && f.status === 'UPCOMING') ||
                   (adminFixtureStatusFilter === 'FT' && f.status === 'FT') ||
                   (adminFixtureStatusFilter === 'POSTPONED' && isDisrupted);
+
                 const matchWeek = adminFixtureWeekFilter === 'ALL' ||
                   String(f.matchday || '') === adminFixtureWeekFilter ||
                   (f.stage || '').toLowerCase() === `week ${adminFixtureWeekFilter}`;
-                return matchSearch && matchStatus && matchWeek;
+
+                const matchLeg = adminFixtureLegFilter === 'ALL' ||
+                  String(f.leg || (Number(f.matchday) > 11 ? 2 : 1)) === adminFixtureLegFilter;
+
+                return matchClub && matchOpponent && matchSearch && matchStatus && matchWeek && matchLeg;
               });
+
+              const selectedClubObj = adminFixtureClubFilter !== 'ALL' ? clubMap.get(adminFixtureClubFilter) : null;
+              const selectedOpponentObj = adminFixtureOpponentFilter !== 'ALL' ? clubMap.get(adminFixtureOpponentFilter) : null;
+              const hasActiveFilters = Boolean(
+                adminFixtureSearch.trim() ||
+                adminFixtureClubFilter !== 'ALL' ||
+                adminFixtureOpponentFilter !== 'ALL' ||
+                adminFixtureStatusFilter !== 'ALL' ||
+                adminFixtureWeekFilter !== 'ALL' ||
+                adminFixtureLegFilter !== 'ALL'
+              );
+              const perPage = adminFixtureClubFilter !== 'ALL' ? 25 : ADMIN_FIXTURES_PER_PAGE;
+
+              const selectClubFilter = (clubId) => {
+                if (clubId === 'ALL' || clubId === adminFixtureClubFilter) {
+                  setAdminFixtureClubFilter('ALL');
+                  setAdminFixtureOpponentFilter('ALL');
+                } else {
+                  setAdminFixtureClubFilter(clubId);
+                  if (adminFixtureOpponentFilter === clubId) {
+                    setAdminFixtureOpponentFilter('ALL');
+                  }
+                }
+                setAdminFixturesPage(1);
+              };
+
+              const clearAllFixtureFilters = () => {
+                setAdminFixtureSearch('');
+                setAdminFixtureClubFilter('ALL');
+                setAdminFixtureOpponentFilter('ALL');
+                setAdminFixtureStatusFilter('ALL');
+                setAdminFixtureWeekFilter('ALL');
+                setAdminFixtureLegFilter('ALL');
+                setAdminFixturesPage(1);
+              };
 
               return (
                 <div className="bg-[#131622] border border-[#232838] rounded-3xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <h4 className="font-extrabold text-sm text-white">
-                      All Scheduled Fixtures ({filteredAdminFixtures.length}{filteredAdminFixtures.length !== fixtures.length ? ` of ${fixtures.length}` : ''})
-                    </h4>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-extrabold text-sm text-white">
+                        {selectedClubObj
+                          ? selectedOpponentObj
+                            ? `${selectedClubObj.shortCode} vs ${selectedOpponentObj.shortCode} (${filteredAdminFixtures.length})`
+                            : `${selectedClubObj.name} Fixtures (${filteredAdminFixtures.length})`
+                          : `All Scheduled Fixtures (${filteredAdminFixtures.length}${filteredAdminFixtures.length !== fixtures.length ? ` of ${fixtures.length}` : ''})`}
+                      </h4>
+                      {selectedClubObj && !selectedOpponentObj && (
+                        <span className="text-[10px] font-mono text-slate-400 bg-white/5 border border-white/10 px-2 py-0.5 rounded-lg">
+                          Leg 1: {filteredAdminFixtures.filter(f => (f.leg || 1) === 1).length} • Leg 2: {filteredAdminFixtures.filter(f => f.leg === 2).length}
+                        </span>
+                      )}
+                    </div>
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={clearAllFixtureFilters}
+                        className="self-start sm:self-auto px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Clear Filters</span>
+                      </button>
+                    )}
                   </div>
 
-                  {/* Mobile & Desktop Quick Search / Status / Week Filter Strip */}
+                  {/* Easy Club Finder + Search + Week + Leg + Status Filter Bar */}
                   {fixtures.length > 0 && (
-                    <div className="space-y-2.5 pb-2 border-b border-white/5">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <div className="relative sm:col-span-2">
+                    <div className="space-y-3 pb-3 border-b border-white/5">
+                      {/* 1-Tap Club Quick-Picker Chips */}
+                      {clubOptions.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            <span className="flex items-center gap-1.5">
+                              <Shield className="w-3 h-3 text-[#00E676]" />
+                              <span>Quick Club Filter (1-Tap)</span>
+                            </span>
+                            {selectedClubObj && (
+                              <span className="text-[#00E676] font-mono normal-case">
+                                Showing {selectedClubObj.shortCode}{selectedOpponentObj ? ` vs ${selectedOpponentObj.shortCode}` : ''}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                            <button
+                              type="button"
+                              onClick={() => selectClubFilter('ALL')}
+                              className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border cursor-pointer transition-all shrink-0 ${
+                                adminFixtureClubFilter === 'ALL'
+                                  ? 'bg-[#00E676] border-[#00E676] text-black shadow-md shadow-[#00E676]/20'
+                                  : 'bg-[#090B10] border-[#222735] text-slate-300 hover:text-white hover:border-white/20'
+                              }`}
+                            >
+                              All Clubs ({fixtures.length})
+                            </button>
+                            {clubOptions.map(c => {
+                              const isSelected = adminFixtureClubFilter === c.id;
+                              const isOpponent = adminFixtureOpponentFilter === c.id;
+                              return (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onClick={() => selectClubFilter(c.id)}
+                                  title={`Show all fixtures for ${c.name}`}
+                                  className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border cursor-pointer transition-all shrink-0 flex items-center gap-1.5 ${
+                                    isSelected
+                                      ? 'bg-[#00E676] border-[#00E676] text-black shadow-md shadow-[#00E676]/25'
+                                      : isOpponent
+                                      ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                                      : 'bg-[#090B10] border-[#222735] text-slate-300 hover:text-white hover:border-[#00E676]/40'
+                                  }`}
+                                >
+                                  {c.logo ? (
+                                    <img src={c.logo} alt="" className="w-4 h-4 rounded-full object-contain bg-black/30 shrink-0" />
+                                  ) : (
+                                    <Shield className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                                  )}
+                                  <span>{c.shortCode}</span>
+                                  <span className={`text-[10px] font-mono ${isSelected ? 'text-black/70' : 'text-slate-500'}`}>
+                                    {clubCountMap[c.id] || 0}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Search + Club / Opponent / Week Dropdowns */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+                        <div className="relative sm:col-span-2 lg:col-span-4">
                           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                           <input
                             type="text"
@@ -4111,7 +4300,7 @@ export default function AdminPortal({ onExit }) {
                               setAdminFixtureSearch(e.target.value);
                               setAdminFixturesPage(1);
                             }}
-                            placeholder="Search match by team or venue..."
+                            placeholder="Search club, 'VIA vs TFA', week, or date..."
                             className="w-full min-h-[42px] bg-[#090B10] border border-[#232838] rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#00E676]"
                           />
                           {adminFixtureSearch && (
@@ -4127,59 +4316,143 @@ export default function AdminPortal({ onExit }) {
                             </button>
                           )}
                         </div>
+
+                        {/* Club Dropdown */}
+                        <select
+                          value={adminFixtureClubFilter}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            setAdminFixtureClubFilter(nextVal);
+                            if (nextVal === 'ALL' || adminFixtureOpponentFilter === nextVal) {
+                              setAdminFixtureOpponentFilter('ALL');
+                            }
+                            setAdminFixturesPage(1);
+                          }}
+                          className="w-full lg:col-span-3 min-h-[42px] bg-[#090B10] border border-[#232838] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
+                        >
+                          <option value="ALL">Filter by Club (All)</option>
+                          {clubOptions.map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.shortCode} — {c.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        {/* Head-to-Head Opponent Dropdown */}
+                        <select
+                          value={adminFixtureOpponentFilter}
+                          disabled={adminFixtureClubFilter === 'ALL'}
+                          onChange={(e) => {
+                            setAdminFixtureOpponentFilter(e.target.value);
+                            setAdminFixturesPage(1);
+                          }}
+                          className="w-full lg:col-span-3 min-h-[42px] bg-[#090B10] border border-[#232838] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 disabled:opacity-45 disabled:cursor-not-allowed"
+                          title={adminFixtureClubFilter === 'ALL' ? 'Pick a club first to check Head-to-Head' : 'Filter Head-to-Head against a specific opponent'}
+                        >
+                          <option value="ALL">
+                            {adminFixtureClubFilter === 'ALL' ? 'vs Opponent (pick club first)' : `vs Any Opponent`}
+                          </option>
+                          {clubOptions
+                            .filter(c => c.id !== adminFixtureClubFilter)
+                            .map(c => (
+                              <option key={c.id} value={c.id}>
+                                vs {c.shortCode} — {c.name}
+                              </option>
+                            ))}
+                        </select>
+
+                        {/* Week Dropdown */}
                         <select
                           value={adminFixtureWeekFilter}
                           onChange={(e) => {
                             setAdminFixtureWeekFilter(e.target.value);
                             setAdminFixturesPage(1);
                           }}
-                          className="w-full min-h-[42px] bg-[#090B10] border border-[#232838] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
+                          className="w-full lg:col-span-2 min-h-[42px] bg-[#090B10] border border-[#232838] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E676]"
                         >
-                          <option value="ALL">All Matchday Weeks</option>
+                          <option value="ALL">All Weeks</option>
                           {Array.from({ length: 22 }, (_, i) => i + 1).map(w => (
                             <option key={w} value={String(w)}>Week {w}</option>
                           ))}
                         </select>
                       </div>
 
-                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                        {[
-                          { id: 'ALL', label: 'All' },
-                          { id: 'LIVE', label: 'Live Now' },
-                          { id: 'UPCOMING', label: 'Upcoming' },
-                          { id: 'FT', label: 'Full Time' },
-                          { id: 'POSTPONED', label: 'Outstanding / Hold' }
-                        ].map(st => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            onClick={() => {
-                              setAdminFixtureStatusFilter(st.id);
-                              setAdminFixturesPage(1);
-                            }}
-                            className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border cursor-pointer transition-all ${
-                              adminFixtureStatusFilter === st.id
-                                ? 'bg-[#00E676]/20 border-[#00E676] text-[#00E676]'
-                                : 'bg-[#090B10] border-[#222735] text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            {st.label}
-                          </button>
-                        ))}
+                      {/* Status & Leg Pills */}
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          {[
+                            { id: 'ALL', label: 'All' },
+                            { id: 'LIVE', label: 'Live Now' },
+                            { id: 'UPCOMING', label: 'Upcoming' },
+                            { id: 'FT', label: 'Full Time' },
+                            { id: 'POSTPONED', label: 'Outstanding / Hold' }
+                          ].map(st => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => {
+                                setAdminFixtureStatusFilter(st.id);
+                                setAdminFixturesPage(1);
+                              }}
+                              className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border cursor-pointer transition-all ${
+                                adminFixtureStatusFilter === st.id
+                                  ? 'bg-[#00E676]/20 border-[#00E676] text-[#00E676]'
+                                  : 'bg-[#090B10] border-[#222735] text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {[
+                            { id: 'ALL', label: 'All Legs' },
+                            { id: '1', label: 'Leg 1' },
+                            { id: '2', label: 'Leg 2' }
+                          ].map(lg => (
+                            <button
+                              key={lg.id}
+                              type="button"
+                              onClick={() => {
+                                setAdminFixtureLegFilter(lg.id);
+                                setAdminFixturesPage(1);
+                              }}
+                              className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border cursor-pointer transition-all ${
+                                adminFixtureLegFilter === lg.id
+                                  ? 'bg-blue-500/20 border-blue-400 text-blue-300'
+                                  : 'bg-[#090B10] border-[#222735] text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {lg.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   )}
 
                   {filteredAdminFixtures.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-slate-500">
-                      {fixtures.length === 0
-                        ? 'No fixtures scheduled yet. Use the scheduler above to add tournament matches.'
-                        : 'No fixtures match your active search or filters.'}
+                    <div className="py-8 text-center text-xs text-slate-500 space-y-2">
+                      <p>
+                        {fixtures.length === 0
+                          ? 'No fixtures scheduled yet. Use the scheduler above to add tournament matches.'
+                          : 'No fixtures match your active club or search filters.'}
+                      </p>
+                      {hasActiveFilters && (
+                        <button
+                          type="button"
+                          onClick={clearAllFixtureFilters}
+                          className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-bold cursor-pointer"
+                        >
+                          Reset All Filters
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <>
                       <div className="divide-y divide-white/5 space-y-4">
-                        {filteredAdminFixtures.slice((adminFixturesPage - 1) * ADMIN_FIXTURES_PER_PAGE, adminFixturesPage * ADMIN_FIXTURES_PER_PAGE).map(f => {
+                        {filteredAdminFixtures.slice((adminFixturesPage - 1) * perPage, adminFixturesPage * perPage).map(f => {
                         const homeLineupLocked = f.homeLineup?.isLocked;
                         const awayLineupLocked = f.awayLineup?.isLocked;
                         const homeStartersCount = f.homeLineup?.startingXI?.length || 0;
@@ -4202,9 +4475,35 @@ export default function AdminPortal({ onExit }) {
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                               <div>
                                 <div className="flex items-center gap-2 text-xs font-bold text-white flex-wrap">
-                                  <span className="text-[#00E676]">{f.homeTeam?.name || 'Home'}</span>
-                                  <span className="font-mono text-slate-500">vs</span>
-                                  <span className="text-[#00E676]">{f.awayTeam?.name || 'Away'}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => selectClubFilter(String(f.homeTeam?._id || f.homeTeam || 'ALL'))}
+                                    title="Tap to filter matches for this club"
+                                    className={`text-left hover:underline cursor-pointer transition-colors ${
+                                      String(f.homeTeam?._id || f.homeTeam || '') === adminFixtureClubFilter
+                                        ? 'text-white bg-[#00E676]/20 border border-[#00E676]/50 px-1.5 py-0.5 rounded-md'
+                                        : 'text-[#00E676]'
+                                    }`}
+                                  >
+                                    {f.homeTeam?.name || 'Home'}
+                                  </button>
+                                  <span className="font-mono text-slate-500">
+                                    {f.status === 'FT' || f.status?.includes('HALF') || f.status === 'HT'
+                                      ? `${f.homeScore ?? 0} - ${f.awayScore ?? 0}`
+                                      : 'vs'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => selectClubFilter(String(f.awayTeam?._id || f.awayTeam || 'ALL'))}
+                                    title="Tap to filter matches for this club"
+                                    className={`text-left hover:underline cursor-pointer transition-colors ${
+                                      String(f.awayTeam?._id || f.awayTeam || '') === adminFixtureClubFilter
+                                        ? 'text-white bg-[#00E676]/20 border border-[#00E676]/50 px-1.5 py-0.5 rounded-md'
+                                        : 'text-[#00E676]'
+                                    }`}
+                                  >
+                                    {f.awayTeam?.name || 'Away'}
+                                  </button>
                                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
                                     f.status.includes('HALF') || f.status === 'HT'
                                       ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30 animate-pulse font-bold'
@@ -4386,7 +4685,7 @@ export default function AdminPortal({ onExit }) {
 
                     <Pagination
                       currentPage={adminFixturesPage}
-                      totalPages={Math.ceil(filteredAdminFixtures.length / ADMIN_FIXTURES_PER_PAGE)}
+                      totalPages={Math.ceil(filteredAdminFixtures.length / perPage)}
                       totalItems={filteredAdminFixtures.length}
                       onPageChange={setAdminFixturesPage}
                       label="fixtures"
