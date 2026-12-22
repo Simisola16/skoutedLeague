@@ -96,6 +96,9 @@ export default function Header({
     if (path === '/stats') {
       return currentPath === '/stats' || currentPath === '/top-scorers' || currentPath === '/leaders';
     }
+    if (path === '/teams') {
+      return currentPath === '/teams' || currentPath.startsWith('/teams/') || currentPath.startsWith('/club');
+    }
     return currentPath === path;
   };
 

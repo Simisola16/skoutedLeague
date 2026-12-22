@@ -27,8 +27,11 @@ export default function BottomNav({
     if (path === '/stats') {
       return currentPath === '/stats' || currentPath === '/top-scorers' || currentPath === '/leaders';
     }
-    if (path.startsWith('/team')) {
-      return currentPath.startsWith('/team');
+    if (path === '/teams') {
+      return currentPath === '/teams' || currentPath.startsWith('/teams/') || currentPath.startsWith('/club');
+    }
+    if (path.startsWith('/team/')) {
+      return currentPath.startsWith('/team/');
     }
     return currentPath === path;
   };

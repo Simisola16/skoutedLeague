@@ -28,6 +28,7 @@ import AboutHeroShowcase from './components/AboutHeroShowcase';
 import AboutPage from './components/AboutPage';
 import TeamsPage from './components/TeamsPage';
 import TeamDetailModal from './components/TeamDetailModal';
+import ClubProfilePage from './components/ClubProfilePage';
 import NewsPage from './components/NewsPage';
 import NewsWidget from './components/NewsWidget';
 import NewsArticleModal from './components/NewsArticleModal';
@@ -66,6 +67,7 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [showRegisterTeam, setShowRegisterTeam] = useState(false);
   const [showFanAlerts, setShowFanAlerts] = useState(false);
+  const [fanAlertsDefaultTeamId, setFanAlertsDefaultTeamId] = useState('');
   const [showInstallModal, setShowInstallModal] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [selectedPlayerForDetails, setSelectedPlayerForDetails] = useState(null);
@@ -166,10 +168,26 @@ export default function App() {
       }
     };
 
-    const seo = routeSeoMap[currentPath] || {
+    let seo = routeSeoMap[currentPath] || {
       title: 'Skouted Youth League Championship | Season 2026/2027',
       description: 'Official Skouted Youth League Championship Season 2026/2027 at Lekan Salami Stadium, Adamasingba, Ibadan.'
     };
+
+    const clubSlugMatch = currentPath.match(/^\/(?:clubs?|teams)\/([a-zA-Z0-9_-]+)\/?$/);
+    if (clubSlugMatch) {
+      const matchedClub = teams.find((t) => String(t._id) === clubSlugMatch[1]);
+      if (matchedClub) {
+        seo = {
+          title: `${matchedClub.name} (${matchedClub.shortCode || 'Club'}) — Official Club Hub | Skouted Youth League`,
+          description: `Official club page for ${matchedClub.name}: registered U-19 squad roster, live stats, fixtures, results, and league standings in the Skouted Youth League.`
+        };
+      } else {
+        seo = {
+          title: 'Club Profile & Official Squad | Skouted Youth League',
+          description: 'Official club hub: registered squad roster, match schedule, performance stats, and standings.'
+        };
+      }
+    }
 
     document.title = seo.title;
 
@@ -189,7 +207,20 @@ export default function App() {
 
     let ogUrl = document.querySelector('meta[property="og:url"]');
     if (ogUrl) ogUrl.setAttribute('content', fullUrl);
-  }, [currentPath]);
+  }, [currentPath, teams]);
+
+  const clubRouteMatch = currentPath.match(/^\/(?:clubs?|teams)\/([a-zA-Z0-9_-]+)\/?$/);
+  const activeClubId = clubRouteMatch ? clubRouteMatch[1] : null;
+
+  const openClubPage = (teamOrId) => {
+    const id = typeof teamOrId === 'string'
+      ? teamOrId
+      : (teamOrId?._id || teamOrId?.team?._id || teamOrId?.id);
+    if (id) {
+      setSelectedTeamProfile(null);
+      navigateTo(`/clubs/${id}`);
+    }
+  };
 
   const navigateTo = (path) => {
     window.history.pushState({}, '', path);
@@ -582,8 +613,34 @@ export default function App() {
         {currentPath === '/teams' && (
           <TeamsPage
             teams={teams}
+            standings={standings}
             onBackToHome={() => navigateTo('/')}
-            onSelectTeam={(team) => setSelectedTeamProfile(team)}
+            onSelectTeam={(team) => openClubPage(team)}
+          />
+        )}
+
+        {/* ========================================================= */}
+        {/* ROUTE 4B: DEDICATED CLUB PROFILE HUB (/clubs/:clubId) */}
+        {/* ========================================================= */}
+        {activeClubId && (
+          <ClubProfilePage
+            clubId={activeClubId}
+            teams={teams}
+            standings={standings}
+            allFixtures={fixtures}
+            newsArticles={newsArticles}
+            favoriteTeamIds={favoriteTeamIds}
+            onToggleFavorite={handleToggleFavorite}
+            onBackToTeams={() => navigateTo('/teams')}
+            onNavigate={navigateTo}
+            onSelectClub={(club) => openClubPage(club)}
+            onSelectPlayer={(player) => setSelectedPlayerForDetails(player)}
+            onSelectFixture={handleSelectFixture}
+            onSelectNews={(article) => setSelectedNewsArticle(article)}
+            onOpenClubAlerts={(teamId) => {
+              setFanAlertsDefaultTeamId(teamId || '');
+              setShowFanAlerts(true);
+            }}
           />
         )}
 
@@ -608,7 +665,7 @@ export default function App() {
             </div>
             <StandingsTable
               standings={standings}
-              onTeamClick={(team) => setSelectedTeamProfile(team)}
+              onTeamClick={(team) => openClubPage(team)}
             />
           </div>
         )}
@@ -622,7 +679,7 @@ export default function App() {
             teams={teams}
             onBackToHome={() => navigateTo('/')}
             onSelectPlayer={(p) => setSelectedPlayerForDetails(p)}
-            onSelectTeam={(t) => setSelectedTeamProfile(t)}
+            onSelectTeam={(t) => openClubPage(t)}
           />
         )}
 
@@ -984,9 +1041,12 @@ export default function App() {
       {/* Fan Goal Alert Modal */}
       <FanSubscriptionModal
         isOpen={showFanAlerts}
-        onClose={() => setShowFanAlerts(false)}
+        onClose={() => {
+          setShowFanAlerts(false);
+          setFanAlertsDefaultTeamId('');
+        }}
         teams={teams}
-        defaultTeamId={favoriteTeamIds[0] || ''}
+        defaultTeamId={fanAlertsDefaultTeamId || favoriteTeamIds[0] || ''}
       />
 
       {/* Team Register Modal with OTP */}

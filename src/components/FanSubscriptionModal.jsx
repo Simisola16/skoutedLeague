@@ -34,10 +34,11 @@ export default function FanSubscriptionModal({
       setPushPermission(pushManager.getPermission());
       setIsIOS(pushManager.isIOS());
       setIsStandalone(pushManager.isStandalone());
+      setSelectedTeam(defaultTeamId || 'ALL');
       setErrorMsg('');
       setSuccessMsg('');
     }
-  }, [isOpen]);
+  }, [isOpen, defaultTeamId]);
 
   const handleClose = () => {
     try {
