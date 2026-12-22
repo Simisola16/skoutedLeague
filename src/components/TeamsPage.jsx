@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Shield, Users, MapPin, UserCheck, ArrowLeft, CheckCircle2, ChevronRight, Trophy } from 'lucide-react';
 import Pagination from './Pagination';
+import { getMediaUrl } from '../utils/mediaUtils';
 
 export default function TeamsPage({ teams = [], onBackToHome, onSelectTeam }) {
   const [currentPage, setCurrentPage] = useState(1);
@@ -24,7 +25,7 @@ export default function TeamsPage({ teams = [], onBackToHome, onSelectTeam }) {
 
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#00E676]/10 border border-[#00E676]/30 text-[#00E676] text-xs font-mono font-bold">
             <Trophy className="w-3.5 h-3.5" />
-            <span>2025/2026 U-19 CHAMPIONSHIP</span>
+            <span>2026/2027 U-19 CHAMPIONSHIP</span>
           </div>
 
           <h1 className="text-3xl sm:text-4xl font-black font-display text-white tracking-tight">
@@ -32,7 +33,7 @@ export default function TeamsPage({ teams = [], onBackToHome, onSelectTeam }) {
           </h1>
 
           <p className="text-sm sm:text-base text-slate-300">
-            Meet the 12 elite youth academies and clubs competing in this season's Skouted Youth League.
+            Meet the {teams.length || 11} elite youth academies and clubs competing in this season's Skouted Youth League.
           </p>
         </div>
       </section>
@@ -40,7 +41,9 @@ export default function TeamsPage({ teams = [], onBackToHome, onSelectTeam }) {
       {/* 2. Teams Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         {paginatedTeams.map((team) => {
-          const squadCount = team.players?.length || 0;
+          const squadCount = (team.squad || team.players || []).length;
+          const logoSrc = getMediaUrl(team.logo || team.logoUrl);
+          const ground = team.homeGround || team.stadium;
           return (
             <div
               key={team._id}
@@ -51,9 +54,9 @@ export default function TeamsPage({ teams = [], onBackToHome, onSelectTeam }) {
                 {/* Crest & Verified Badge */}
                 <div className="flex items-start justify-between">
                   <div className="w-16 h-16 rounded-2xl bg-black/50 p-2 border border-white/10 flex items-center justify-center overflow-hidden shadow-inner group-hover:scale-105 transition-transform">
-                    {team.logoUrl ? (
+                    {logoSrc ? (
                       <img
-                        src={team.logoUrl}
+                        src={logoSrc}
                         alt={team.name}
                         className="w-full h-full object-contain"
                         onError={(e) => {
@@ -91,10 +94,10 @@ export default function TeamsPage({ teams = [], onBackToHome, onSelectTeam }) {
                     <UserCheck className="w-3.5 h-3.5 text-slate-500" />
                     <span>Manager: <strong className="text-slate-200">{team.managerName || 'Official Staff'}</strong></span>
                   </div>
-                  {team.stadium && (
+                  {ground && (
                     <div className="flex items-center gap-2">
                       <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                      <span className="truncate">{team.stadium}</span>
+                      <span className="truncate">{ground}</span>
                     </div>
                   )}
                   <div className="flex items-center gap-2">
