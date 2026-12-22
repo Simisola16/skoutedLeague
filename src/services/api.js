@@ -67,6 +67,11 @@ export const api = {
     const res = await fetch(`${API_BASE}/auth/me`, {
       headers: getAuthHeaders()
     });
+    if (res.status === 401) {
+      try {
+        localStorage.removeItem('skouted_token');
+      } catch {}
+    }
     return res.json();
   },
 

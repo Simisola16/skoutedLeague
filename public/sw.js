@@ -1,7 +1,7 @@
 // Skouted Youth League Championship - Service Worker
-// Version: 1.0.4
+// Version: 1.0.5
 
-const CACHE_NAME = 'syl-pwa-cache-v4';
+const CACHE_NAME = 'syl-pwa-cache-v5';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -39,59 +39,78 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch Event: Stale-while-revalidate for static assets, network-first for pages/API
+// Fetch Event: Stale-while-revalidate for same-origin static assets, network-first for pages
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  const url = new URL(req.url);
 
-  // Bypass non-GET requests and WebSocket/SSE
+  // Bypass non-GET requests (POST/PATCH/DELETE/WebSocket/SSE)
   if (req.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return;
+  }
+
+  // Bypass non-HTTP(S) schemes (chrome-extension://, data:, blob:, etc.) and cross-origin requests
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.origin !== self.location.origin) {
+    return;
+  }
 
   // Bypass API requests to allow live scores and real-time updates
   if (url.pathname.startsWith('/api') || url.hostname.includes('api.')) {
     return;
   }
 
-  // Navigation requests: Network-first (bypassing HTTP disk cache) with cache fallback
+  // Navigation requests: Network-first (bypassing HTTP disk cache) with safe cache fallback
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req, { cache: 'no-cache' })
         .then((networkRes) => {
-          if (networkRes && networkRes.status === 200) {
+          if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
             const clone = networkRes.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
           }
           return networkRes;
         })
         .catch(async () => {
           const cached = await caches.match(req);
           if (cached) return cached;
-          return caches.match('/');
+          const shell = (await caches.match('/')) || (await caches.match('/index.html'));
+          return shell || new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
         })
     );
     return;
   }
 
-  // Static assets (images, css, js, fonts): Cache-first with network fallback
+  // Same-origin static assets: Cache-first with background revalidation and safe network fallback
   event.respondWith(
     caches.match(req).then((cachedRes) => {
       if (cachedRes) {
-        // Fetch in background to update cache
         fetch(req).then((networkRes) => {
-          if (networkRes && networkRes.status === 200) {
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, networkRes));
+          if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, networkRes)).catch(() => {});
           }
         }).catch(() => {});
         return cachedRes;
       }
 
-      return fetch(req).then((networkRes) => {
-        if (networkRes && networkRes.status === 200) {
-          const clone = networkRes.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-        }
-        return networkRes;
-      });
+      return fetch(req)
+        .then((networkRes) => {
+          if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
+            const clone = networkRes.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          }
+          return networkRes;
+        })
+        .catch(async () => {
+          if (req.headers.get('accept')?.includes('text/html')) {
+            const shell = (await caches.match('/')) || (await caches.match('/index.html'));
+            if (shell) return shell;
+          }
+          return new Response('', { status: 503, statusText: 'Offline' });
+        });
     })
   );
 });
